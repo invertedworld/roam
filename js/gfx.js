@@ -88,7 +88,7 @@ float dith(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715
 // the colours of grass and moor, shared by the ground and the blades that stand on it
 export const GRASSCOL = /* glsl */`
 vec3 grassCol(vec2 p,float lush,float moor,float wood){
-  float a=texture2D(uNoise,p/256.).r, b=texture2D(uNoise,p/41.).g, c=texture2D(uNoise,p/9.).r, e=texture2D(uNoise,p/1024.+.4).g;
+  float a=(texture2D(uNoise,p/256.).r+texture2D(uNoise,mat2(.43,.9,-.9,.43)*p/151.).r-1.)*.74+.5, b=(texture2D(uNoise,mat2(.8,.6,-.6,.8)*p/41.).g+texture2D(uNoise,mat2(.17,-.985,.985,.17)*p/67.).g-1.)*.74+.5, c=texture2D(uNoise,mat2(.55,-.835,.835,.55)*p/9.).r, e=texture2D(uNoise,mat2(.95,.31,-.31,.95)*p/1024.+.4).g;
   vec3 low=mix(vec3(.095,.165,.028),vec3(.185,.235,.052),a*1.5-.35+(e-.5)), dry=mix(vec3(.21,.215,.07),vec3(.29,.25,.105),b);
   vec3 g=mix(dry,low,clamp(lush*1.5-.1+(a-.5)*.9+(b-.5)*.7,0.,1.)); g=mix(g,vec3(.06,.13,.03),clamp((c-.5)*1.1+lush*.25-.1,0.,.5));
   vec3 m=mix(vec3(.2,.165,.075),vec3(.27,.225,.11),b); m=mix(m,vec3(.12,.14,.045),clamp((a-.45)*3.,0.,.8)); g=mix(g,m,moor); return mix(g,g*vec3(.55,.75,.6),wood*.8);

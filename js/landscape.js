@@ -119,8 +119,9 @@ export class Region {
         sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; const fall = smooth(0.7, 1.6, (S[i + 2] - S[i + 6]) / (Math.hypot(S[i + 4] - S[i], S[i + 5] - S[i + 1]) + 1e-6)); falls = fall; const edge = 1 + 0.16 * gnoise(x / (2 + hw0 * 0.5), z / (2 + hw0 * 0.5), 225), hq = hw * edge; q = bd - hq;
         {
           const dep = 0.1 + 0.3 * Math.pow(hw0, 0.7), outer = Math.max(0, -side), inner = Math.max(0, side), top = Math.max(h, level + 0.26 + 0.1 * hw0);
-          if (q < 0) { const u = bd / hq; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); gravel = 1 - fall; rock = Math.max(rock, fall); }
-          else {
+          const under = lk > 0.5 && Math.abs(level - lv) < 0.3 && h < level;   /* on the bed of a lake a channel may be cut, but nothing is built up */
+          if (q < 0) { const u = bd / hq, h0 = h; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); if (under) h = Math.min(h, h0); gravel = 1 - fall; rock = Math.max(rock, fall); }
+          else if (!under) {
             const bw = (0.45 + 0.3 * hw0 + Math.min(top - level, 6) * 0.95) * (1 - 0.7 * outer) * (1 + 1.5 * inner), t = smooth(0, bw, q), keep = 1 - smooth(hw0 + 3, hw0 * 1.5 + 5, q);
             const bed = level + (top - level) * (inner > 0.15 ? t * t : t); h = q < bw ? bed : Math.max(h, lerp(h, level + 0.26 + 0.1 * hw0, keep));
             const e = (1 - t) * smooth(0, 0.35, top - level); gravel = Math.max((1 - smooth(0, 0.35, q)) * 0.8, inner * 1.4 * (1 - smooth(bw * 0.35, bw * 0.8, q))); bare = Math.max(bare, e * (0.35 + 0.65 * outer + 0.25 * gnoise(x / 4, z / 4, 227)) * (1 - gravel));
@@ -198,7 +199,7 @@ export function water(x0, z0, size) {
       const mx = (s[q] + s[q + 4]) / 2 - x0, mz = (s[q + 1] + s[q + 5]) / 2 - z0; if (mx < -40 || mz < -40 || mx > size + 40 || mz > size + 40) continue;
       const dx = s[q + 4] - s[q], dz = s[q + 5] - s[q + 1], l = Math.hypot(dx, dz) + 1e-6, w = Math.sqrt(s[q + 9]);
       for (const e of [0, 4]) { const k = key(s[q + e], s[q + e + 1]), v = ends.get(k); if (!v) ends.set(k, [dx / l * w, dz / l * w, (s[q + 2] - s[q + 6]) / l * w, w]); else { v[0] += dx / l * w; v[1] += dz / l * w; v[2] += (s[q + 2] - s[q + 6]) / l * w; v[3] += w; } }
-      if (mx >= 0 && mz >= 0 && mx < size && mz < size) { const p = s.slice(q, q + SEG); if (p[9] < 5e7) { p[2] = streamLevel(t, p[0], p[1], p[2]); p[6] = streamLevel(t, p[4], p[5], p[6]); } list.push(p); }
+      if (mx >= 0 && mz >= 0 && mx < size && mz < size) { const p = s.slice(q, q + SEG); if (p[9] < 5e7) { p[2] = streamLevel(t, p[0], p[1], p[2]); p[6] = streamLevel(t, p[4], p[5], p[6]); if (p[9] >= STREAM_A && [0, 4].every(e => lakeAt(p[e], p[e + 1]) > 0.76 && Math.abs(p[e + 2] - LK.level) < 0.04)) continue; }   /* the lake's own surface lies over it */ list.push(p); }
     }
   }
   if (!list.length && !pools.length) return null;

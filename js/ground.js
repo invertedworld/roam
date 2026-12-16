@@ -22,17 +22,20 @@ void main(){ gl_FragColor=vec4(1.); }
 varying vec3 vW,vN; varying vec4 vA,vB;
 ` + LIGHT + TRI + GRASSCOL + /* glsl */`
 uniform float uRunoff;
+// The noise sheet laid at s metres without its repeats being seen: it is shifted by another amount in each of many irregular
+// patches, one passing into the next.
+vec4 loose(vec2 p,float s){ vec2 q=p/s, dx=dFdx(q), dy=dFdy(q); float k=texture2D(uNoise,mat2(.79,.61,-.61,.79)*q*.083+.19).r*22., i=floor(k), f=smoothstep(.15,.85,fract(k)); return mix(textureGrad(uNoise,q+sin(vec2(3.1,7.3)*i)*.5,dx,dy),textureGrad(uNoise,q+sin(vec2(3.1,7.3)*(i+1.))*.5,dx,dy),f); }
 // stones lying close together: x the nearest stone's edge, y its shade, zw its slope
 vec4 stones(vec2 p){ vec2 i=floor(p), f=p-i; float a=9.,b=9.; vec2 id=vec2(0),v=vec2(0); for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){ vec2 g=vec2(x,y), o=g+h22(mod(i+g,512.))*.8+.1-f; float d=dot(o,o); if(d<a){ b=a; a=d; id=i+g; v=o; } else b=min(b,d); } return vec4(sqrt(b)-sqrt(a),h12(mod(id,512.)+7.),-v); }
 void main(){
   vec2 p=vW.xz; float D=distance(vW,uCam); vec3 N=normalize(vN), V=normalize(uCam-vW); float near=1.-smoothstep(25.,70.,D), mid=1.-smoothstep(150.,500.,D);
-  vec4 n1=texture2D(uNoise,p/128.), n2=texture2D(uNoise,p/16.+.31), n3=texture2D(uNoise,p/2.+.7); float fine=mix(.5,n3.b,near), e2=(n2.r-.5);
+  vec4 n1=loose(p,128.), n2=loose(mat2(.6,.8,-.8,.6)*p,16.3), n3=texture2D(uNoise,p/2.+.7); float fine=mix(.5,n3.b,near), e2=(n2.r-.5);
   float wood=clamp(vA.x+(n2.g-.5)*.5*step(.02,vA.x),0.,1.), moor=vA.y, rock=vA.z, wet=vA.w, path=vB.x, grav=vB.y, bare=vB.z, rough=vB.w;
   float lush=clamp(.62-.4*rough+.35*wet+(n1.r-.5)*.3,0.,1.); vec3 c=grassCol(p,lush,clamp(moor,0.,1.),wood*.6); float gloss=.08, ao=1.; vec3 bump=vec3(0);
   c*=mix(1.,.72+.56*fine,near); c*=.86+.28*n2.r;
   // bracken and heather as they colour a hillside
-  float br=smoothstep(.52,.66,n1.g*.6+texture2D(uNoise,p/64.).r*.45)*rough*(1.-wet)*(1.-wood); c=mix(c,mix(vec3(.11,.17,.035),vec3(.19,.2,.06),n2.b),br*.75*smoothstep(20.,90.,D));
-  float he=moor*smoothstep(.38,.6,n1.r*.55+texture2D(uNoise,p/37.).g*.5)*(1.-smoothstep(.5,.85,wet)); c=mix(c,mix(vec3(.085,.07,.045),mix(vec3(.2,.095,.15),vec3(.15,.08,.12),n2.b),smoothstep(.42,.62,n2.g)),he*.9);
+  float br=smoothstep(.52,.66,n1.g*.6+loose(mat2(.28,.96,-.96,.28)*p,61.).r*.45)*rough*(1.-wet)*(1.-wood); c=mix(c,mix(vec3(.11,.17,.035),vec3(.19,.2,.06),n2.b),br*.75*smoothstep(20.,90.,D));
+  float he=moor*smoothstep(.38,.6,n1.r*.55+loose(mat2(.92,-.39,.39,.92)*p,37.).g*.5)*(1.-smoothstep(.5,.85,wet)); c=mix(c,mix(vec3(.085,.07,.045),mix(vec3(.2,.095,.15),vec3(.15,.08,.12),n2.b),smoothstep(.42,.62,n2.g)),he*.9);
   // the floor of a wood: old leaves, moss and shade; far off, the trees themselves
   vec3 lit=mix(vec3(.07,.046,.025),vec3(.125,.082,.042),n3.g*near+.5*(1.-near)); lit=mix(lit,vec3(.07,.11,.025),smoothstep(.5,.72,n2.r)*.8); if(near>0.){ vec4 s=stones(p*9.); lit*=mix(1.,.65+.6*s.y,near*.8); }
   c=mix(c,lit,wood*.86); float canopy=wood*smoothstep(1400.,2600.,D); c=mix(c,mix(vec3(.035,.062,.016),vec3(.062,.095,.024),n2.r),canopy); ao*=1.-.42*wood*smoothstep(60.,500.,D)*(1.-canopy);
@@ -46,7 +49,7 @@ void main(){
   // rock in its beds
   if(rock>.01){ float r=smoothstep(.16,.5,rock+e2*.5+(fine-.5)*.15); vec3 rn=normalize(vN), rc=stone(vW,rn,mix(vec3(.135,.13,.122),vec3(.215,.205,.188),n1.r)); vec4 big=tri(vW*vec3(1.,2.1,1.),normalize(vN),.021); vec4 vast=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p/431.+vW.y*.0013), wide=texture2D(uNoise,mat2(.28,.96,-.96,.28)*p/97.+vW.y*.006); big=mix(big,vec4(wide.r*.6+vast.g*.4,wide.g*.5+vast.r*.5,big.ba),.35+.45*smoothstep(120.,600.,D)); rc*=.66+.75*smoothstep(.3,.62,big.r)*(.7+.6*big.g); rc=mix(rc,c*.8,smoothstep(.5,.62,big.g*.6+n2.g*.4)*smoothstep(.5,.85,vN.y)); c=mix(c,rc,r); bump+=r*mid*((rn-normalize(vN))*1.1+vec3(big.r-.5,0.,big.g-.5)*1.2); earth=max(earth,r*.6); gloss=mix(gloss,.2,r); }
   if(near>0.){ float l=.18+.4*earth; vec2 q=p/2.+.7; float e=1./256.; vec2 g=vec2(texture2D(uNoise,q+vec2(e,0)).b-n3.b,texture2D(uNoise,q+vec2(0,e)).b-n3.b)*2.5; bump.xz-=g*l*near; }
-  if(mid>0.){ vec2 q=p/16.+.31; float e=1./256.; bump.xz-=vec2(texture2D(uNoise,q+vec2(e,0)).r-n2.r,texture2D(uNoise,q+vec2(0,e)).r-n2.r)*3.2*mid*(.35+rough*.3+moor*.5); }
+  if(mid>0.){ vec2 q=p/16.+.31; float e=1./256., m=texture2D(uNoise,q).r; bump.xz-=vec2(texture2D(uNoise,q+vec2(e,0)).r-m,texture2D(uNoise,q+vec2(0,e)).r-m)*3.2*mid*(.35+rough*.3+moor*.5); }
   N=normalize(N+bump*.8);
   // rain: wet ground is darker, hollows fill, water runs down the paths and gullies
   float soak=max(uWet,smoothstep(.62,.9,wet)*.55); c*=mix(1.,mix(.72,.5,earth),soak); gloss=mix(gloss,.42,soak*(.35+.65*earth));

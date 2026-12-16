@@ -280,22 +280,29 @@ function finish(s, tx, tz) {
   const lip = (f, x, z) => f + 0.85 * clamp(gnoise(f * 5.371 + 0.4, x / 330 + z / 270, 168), -0.45, 0.45);
   const step = (l, n, H, w, x, z) => { const v = (l + n) / H; let f = Math.floor(v), a = lip(f, x, z), b; if (v < a) { b = a; a = lip(--f, x, z); } else { b = lip(f + 1, x, z); if (v >= b) { a = b; b = lip(++f + 1, x, z); } } const h = b - a, u = (v - a) / h, sharp = smooth(-0.22, 0.08, gnoise(f * 3.773 + 0.3, x / 290 - z / 350, 169)); return (a + h * lerp(u, 0.12 * u + 0.88 * smooth(1 - w / H * clamp(1 / Math.sqrt(h), 0.7, 1.6), 1, u), sharp)) * H - n; };
   const steps = (x, z, l, k) => { k *= smooth(-0.12, 0.12, gnoise(x / 190, z / 190, 165)); if (k <= 0) return l; const n = 1.3 * gnoise(x / 70, z / 70, 164), t = smooth(0.16, 0.3, gnoise(x / 420, z / 420, 166)); return lerp(l, t < 0.01 ? step(l, n, 3.1, 0.56, x, z) : t > 0.99 ? step(l, n, 8.4, 0.75, x, z) : lerp(step(l, n, 3.1, 0.56, x, z), step(l, n, 8.4, 0.75, x, z), t), k); };
-  const curve = (ax, az, al, aw, mx, mz, bx, bz, bl, bw, A, K) => {
+  const curve = (ax, az, al, aw, mx, mz, bx, bz, bl, bw, A, K, still) => {   // still: the level of a lake it enters, below which it does not go; a piece within the lake is level
     let px, pz, pl, pw; const run = Math.hypot(mx - ax, mz - az) + Math.hypot(bx - mx, bz - mz), drop = (al - bl) / (run + 1e-6), fall = A >= STREAM_A ? 1 : 0; if (fall && drop > 0.16) K = Math.max(K, Math.ceil(run / 0.85));
     for (let i = 0; i <= K; i++) {
       const t = i / K, u = 1 - t; let x = u * u * ax + 2 * u * t * mx + t * t * bx, z = u * u * az + 2 * u * t * mz + t * t * bz;
-      const w = unbend(...warp(x, z)), l0 = lerp(al, bl, t), l = fall ? steps(w[0], w[1], l0, smooth(0.2, 0.36, grade(w[0], w[1]))) : l0, hw = lerp(aw, bw, t);
+      const w = unbend(...warp(x, z)), l0 = lerp(al, bl, t), l = fall && al !== bl ? Math.max(still ?? -1e9, steps(w[0], w[1], l0, smooth(0.2, 0.36, grade(w[0], w[1])))) : l0, hw = lerp(aw, bw, t);
       if (i && inTile((px + w[0]) / 2, (pz + w[1]) / 2)) segs.push(px, pz, pl, pw, w[0], w[1], l, hw, 0, A);
       px = w[0]; pz = w[1]; pl = i && l > pl ? pl : l; pw = hw;
     }
   };
+  // where a stream meets a lake its bed is carried on, past whatever bar lies at the shore, to open water: the way there
+  // is the shortest through the lake's own cells to one with the lake on every side
+  const open = c => { for (let d = 0; d < 8; d++) if (lake[c + DX[d] + DZ[d] * N] !== lake[c]) return false; return true; };
+  const toOpen = c => { const from = new Map([[c, -1]]), Q = [c]; let e = c; for (let q = 0; q < Q.length && q < 400; q++) { e = Q[q]; if (open(e)) break; for (let d = 0; d < 8; d++) { const b = e + DX[d] + DZ[d] * N; if (lake[b] === lake[c] && !from.has(b)) { from.set(b, e); Q.push(b); } } } const way = []; for (; e >= 0; e = from.get(e)) way.unshift(e); return way; };
   for (const c of cells) {
     const r = rcv[c], d = main[c], hc = halfWidth(area[c]), hr = sink[r] ? hc * 1.15 : halfWidth(area[r]);
     const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = segs.length;
     let bx = (X[c] + X[r]) / 2, bz = (Z[c] + Z[r]) / 2, bl = (L[c] + L[r]) / 2, bw = (hc + hr) / 2;
     if (sink[r] || !live[r]) { bx = X[r]; bz = Z[r]; bl = L[r] || L[c]; }
-    if (d < 0) curve(X[c], Z[c], L[c], source ? 0.05 : hc * 0.4, (X[c] + bx) / 2, (Z[c] + bz) / 2, bx, bz, bl, hc, area[c], 3);
-    else curve((X[c] + X[d]) / 2, (Z[c] + Z[d]) / 2, (L[c] + L[d]) / 2, source ? 0.05 : (hc + halfWidth(area[d])) / 2, X[c], Z[c], bx, bz, bl, bw, area[c], source ? 7 : 4);
+    if (d < 0) curve(X[c], Z[c], L[c], source ? 0.05 : hc * 0.4, (X[c] + bx) / 2, (Z[c] + bz) / 2, bx, bz, bl, hc, area[c], 3, lake[r] >= 0 ? LV(r) : undefined);
+    else curve((X[c] + X[d]) / 2, (Z[c] + Z[d]) / 2, (L[c] + L[d]) / 2, source ? 0.05 : (hc + halfWidth(area[d])) / 2, X[c], Z[c], bx, bz, bl, bw, area[c], source ? 7 : 4, lake[r] >= 0 ? LV(r) : undefined);
+    const reach = (w, x, z, l, hw, out) => { for (let i = 1; i < w.length; i++) { const u = X[w[i]], v = Z[w[i]], k = Math.min(hw * 1.5, hw + 1.2); if (out) curve(u, v, l, k, (u + x) / 2, (v + z) / 2, x, z, l, i === 1 ? hw : k, area[c], 3); else curve(x, z, l, i === 1 ? hw : k, (u + x) / 2, (v + z) / 2, u, v, l, k, area[c], 3); x = u; z = v; } };
+    if (area[c] >= STREAM_A && !sink[r] && lake[r] >= 0) reach(toOpen(r), bx, bz, LV(r), bw, false);
+    if (area[c] >= STREAM_A && leaves[c]) { const m = main[c], x = (X[c] + X[m]) / 2, z = (Z[c] + Z[m]) / 2; reach([c, ...toOpen(m)], x, z, LV(m) - 0.015, hc, true); }
     // a stream rises as a trickle; the place is kept, so that rocks and plants can be set about it
     if (source && segs.length > n0) { const l = Math.hypot(segs[n0 + 4] - segs[n0], segs[n0 + 5] - segs[n0 + 1]) + 1e-6; if (segs[n0 + 3] < 0.2) springs.push(segs[n0], segs[n0 + 1], segs[n0 + 2], (segs[n0 + 4] - segs[n0]) / l, (segs[n0 + 5] - segs[n0 + 1]) / l); }
     if (live[r] && main[r] !== c) {                       // a tributary runs on from the middle of its last cell into the main stream's curve

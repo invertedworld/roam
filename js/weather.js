@@ -36,7 +36,8 @@ export class Weather {
     n.bow = this.bow; this.origin = origin;
   }
   frame(real, uni) {                                      // what runs in the visitor's own seconds
-    const n = this.now, dx = Math.cos(this.dir), dz = Math.sin(this.dir); this.run = (this.run + real * (1.5 + 9 * n.wind)) % 4096; U.uWind.value.set(dx, dz, 0.08 + n.wind, this.run); const s = real * (4 + 15 * n.wind) / 16384; this.off[0] -= dx * s; this.off[1] -= dz * s; U.uCloudOff.value.set(this.off[0] + this.origin[0] / 16384, this.off[1] + this.origin[1] / 16384);
+    const n = this.now, dx = Math.cos(this.dir), dz = Math.sin(this.dir); this.run = (this.run + real * (1.5 + 9 * n.wind)) % 4096; U.uWind.value.set(dx, dz, 0.08 + n.wind, this.run); const s = real * (12 + 36 * n.wind) / 16384;   /* faster than in life, as the day is */
+    this.off[0] -= dx * s; this.off[1] -= dz * s; U.uCloudOff.value.set(this.off[0] + this.origin[0] / 16384, this.off[1] + this.origin[1] / 16384);
     if (!real) this.flash = 0; this.flash *= Math.exp(-real * 7); if (n.thunder > 0.4) { this.next -= real; if (this.next < 0) { this.next = 5 + Math.random() * 18; this.flash = 1.6; this.strikes.push({ far: 600 + Math.random() * 5200, again: Math.random() < 0.6 ? 0.12 : 0 }); this.twice = 0.13; } } if (this.twice > 0) { this.twice -= real; if (this.twice <= 0) this.flash = 1.1; }
     U.uRain.value = n.rainNow; U.uWet.value = this.wet; U.uPuddle.value = this.puddle; U.uRunoff.value = this.runoff; U.uFlood.value = this.flood * 1.15; U.uSilt.value = this.silt; U.uErode.value = this.erode; U.uFlash.value = this.flash; U.uHaze.value = 3.2e-5 + 6e-5 * n.haze + 5.5e-4 * n.rainNow; U.uMist.value.set(0.0065 * n.mist * n.mist, 26 + 60 * n.rain);
   }
