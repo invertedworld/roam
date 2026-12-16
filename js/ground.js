@@ -64,7 +64,7 @@ void main(){
    mesh of blades 8 m square, set down again and again; each blade finds its ground in the texture. */
 const SLOTS = 8, SP = 66, ATL = SLOTS * SP;
 const GVS = /* glsl */`
-attribute vec4 blade; attribute vec3 vert; attribute vec4 patch_; attribute vec2 slot; uniform sampler2D uField; uniform vec3 uLayer; varying vec3 vW,vN,vC; varying float vT,vG;
+attribute vec4 blade; attribute vec3 vert; attribute vec4 patch_; attribute vec2 slot; uniform sampler2D uField; uniform vec3 uLayer; centroid varying vec3 vW,vN,vC; centroid varying float vT,vG;
 ` + NOISEWIND() + GRASSCOL + /* glsl */`
 vec4 field(vec2 g){ vec2 i=floor(g), f=g-i; ivec2 o=ivec2(slot*${SP}.)+ivec2(i); ivec2 m=ivec2(slot*${SP}.)+64; vec4 a=texelFetch(uField,min(o,m),0),b=texelFetch(uField,min(o+ivec2(1,0),m),0),c=texelFetch(uField,min(o+ivec2(0,1),m),0),d=texelFetch(uField,min(o+ivec2(1),m),0);
   return f.x+f.y<1.?a+(b-a)*f.x+(c-a)*f.y:d+(c-d)*(1.-f.x)+(b-d)*(1.-f.y); }   // on the ground's own triangles
@@ -80,7 +80,7 @@ void main(){
 }`;
 function NOISEWIND() { return 'uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam;\n' + WIND; }
 const GFS = /* glsl */`
-varying vec3 vW,vN,vC; varying float vT,vG;
+centroid varying vec3 vW,vN,vC; centroid varying float vT,vG;
 ` + LIGHT + /* glsl */`
 void main(){ vec3 N=normalize(vN), V=normalize(uCam-vW); float s=shadowAt(vW,vec3(0,1,0))*cloudShade(vW), nl=max(dot(N,uSun),0.), back=pow(max(dot(-V,uSun),0.),4.)*vT; vec3 c=vC*mix(1.,.78,uWet); vec3 o=c*(uSunCol*s*(nl*.9+.1+back*1.1*vec3(1.1,1.2,.5))+ambient(N)*skyLight(vW)*mix(.55,1.,vT)); vec3 H=normalize(V+uSun); o+=uSunCol*s*pow(max(dot(N,H),0.),24.)*(.018+.09*uWet)*vT; o+=c*vG*vT*vT*(uSunCol*s*.22+.1*skyAt(vec3(0,1,0),8.)); gl_FragColor=vec4(air(o,vW),1.); }`;
 

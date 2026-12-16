@@ -103,7 +103,7 @@ vec3 sway(vec3 q,vec3 root,float code,float ph,float H,float leafy){ float limb=
   float f=w*(.25+g)*leafy*(sin(t*(4.2+1.6*ph)-late*2.+ph*19.)+.5*sin(t*(7.3+2.*ph)-late*3.+ph*31.)); q.xz+=uWind.xy*f*.028; q.y+=f*.016; return q; }
 `;
 const TVS = /* glsl */`
-attribute vec4 aX,aC,iA,iB; varying vec3 vW,vN; varying vec2 vU; varying vec4 vX,vC; varying float vFade; uniform vec4 uFade; uniform float uTall,uShadowPass;
+attribute vec4 aX,aC,iA,iB; centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform vec4 uFade; uniform float uTall,uShadowPass;
 uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam; ` + WIND + SWAY + /* glsl */`
 void main(){ float c=cos(iB.x), s=sin(iB.x); mat2 R=mat2(c,s,-s,c); vec3 q=position*iA.w, n=normal; q.xz=R*q.xz; n.xz=R*n.xz; if(aX.x<1.5) q=sway(q,iA.xyz,aX.y,aX.z,uTall*iA.w,aX.x); q+=iA.xyz; float d=distance(uCam,iA.xyz);
   vFade=min(smoothstep(uFade.x,uFade.y,d),1.-smoothstep(uFade.z,uFade.w,d)); vW=q; vN=n; vU=uv; vX=aX; vC=aC; vC.rgb*=mix(1.,.82+.36*iB.y,aX.x<1.5?aX.x:1.); vX.w*=iA.w; gl_Position=projectionMatrix*viewMatrix*vec4(q,1.); }`;
@@ -115,10 +115,10 @@ const TFS = FADED + DITHER + /* glsl */`
 #ifdef DEPTH
 varying vec2 vU; varying vec4 vX; varying float vFade; uniform sampler2D uLeaf; void main(){ if(vFade<.5) discard; if(vX.x>.5&&vX.x<1.5&&texture2D(uLeaf,vU).a<.4) discard; gl_FragColor=vec4(1.); }
 #else
-varying vec3 vW,vN; varying vec2 vU; varying vec4 vX,vC; varying float vFade; uniform float uMode,uFlip;
+centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform float uMode,uFlip;
 ` + LIGHT + SURF + /* glsl */`
 void main(){ if(vFade<.02) discard;
-  vec3 N=normalize(vN), V=normalize(uCam-vW); float a=1.; vec3 c=vC.rgb; float leafy=0.;
+  vec3 N=normalize(vN+vec3(0,1e-4,0)), V=normalize(uCam-vW); float a=1.; vec3 c=max(vC.rgb,0.); float leafy=0.;
   if(vX.x>1.5){ c=rockCol(vW,N,c); } else if(vX.x>.5){ vec4 t=texture2D(uLeaf,vU); vec2 z=fwidth(vU)*4096.; float lod=max(0.,log2(max(z.x,z.y))); float th=mix(.45,.26,clamp(lod/4.,0.,1.)); if(t.a<th*.6) discard; a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); c*=t.rgb; leafy=1.; }
   else { c=barkCol(vU,c,vX.z,N,vX.w); }
   if(uMode>1.5){ gl_FragColor=vec4(N*.5+.5,a); return; } if(uMode>.5){ gl_FragColor=vec4(sqrt(c*mix(.38,1.08,vC.a)),a); return; }

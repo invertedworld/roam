@@ -276,8 +276,10 @@ function finish(s, tx, tz) {
   const grade = (x, z) => { bend(x, z); spline(h, N, clamp((BEND[0] - x0) / CELL, 2, N - 4), clamp((BEND[1] - z0) / CELL, 2, N - 4), P); return Math.hypot(P[0], P[1]) / CELL; };
   // a steep stream goes down by steps: it runs nearly level over a ledge of rock and then falls to the pool below
   // most of these are low; here and there the rock is harder, and one high fall takes the place of several
-  const step = (l, n, H, w) => { const v = (l + n) / H, f = Math.floor(v); return (f + 0.12 * (v - f) + 0.88 * smooth(1 - w / H, 1, v - f)) * H - n; };
-  const steps = (x, z, l, k) => { k *= smooth(-0.12, 0.12, gnoise(x / 190, z / 190, 165)); if (k <= 0) return l; const n = 1.3 * gnoise(x / 70, z / 70, 164), t = smooth(0.16, 0.3, gnoise(x / 420, z / 420, 166)); return lerp(l, t < 0.01 ? step(l, n, 3.1, 0.56) : t > 0.99 ? step(l, n, 8.4, 0.75) : lerp(step(l, n, 3.1, 0.56), step(l, n, 8.4, 0.75), t), k); };
+  // no two steps are alike: each has its own height, and some are only a steeper run of rapids
+  const lip = (f, x, z) => f + 0.85 * clamp(gnoise(f * 5.371 + 0.4, x / 330 + z / 270, 168), -0.45, 0.45);
+  const step = (l, n, H, w, x, z) => { const v = (l + n) / H; let f = Math.floor(v), a = lip(f, x, z), b; if (v < a) { b = a; a = lip(--f, x, z); } else { b = lip(f + 1, x, z); if (v >= b) { a = b; b = lip(++f + 1, x, z); } } const h = b - a, u = (v - a) / h, sharp = smooth(-0.22, 0.08, gnoise(f * 3.773 + 0.3, x / 290 - z / 350, 169)); return (a + h * lerp(u, 0.12 * u + 0.88 * smooth(1 - w / H * clamp(1 / Math.sqrt(h), 0.7, 1.6), 1, u), sharp)) * H - n; };
+  const steps = (x, z, l, k) => { k *= smooth(-0.12, 0.12, gnoise(x / 190, z / 190, 165)); if (k <= 0) return l; const n = 1.3 * gnoise(x / 70, z / 70, 164), t = smooth(0.16, 0.3, gnoise(x / 420, z / 420, 166)); return lerp(l, t < 0.01 ? step(l, n, 3.1, 0.56, x, z) : t > 0.99 ? step(l, n, 8.4, 0.75, x, z) : lerp(step(l, n, 3.1, 0.56, x, z), step(l, n, 8.4, 0.75, x, z), t), k); };
   const curve = (ax, az, al, aw, mx, mz, bx, bz, bl, bw, A, K) => {
     let px, pz, pl, pw; const run = Math.hypot(mx - ax, mz - az) + Math.hypot(bx - mx, bz - mz), drop = (al - bl) / (run + 1e-6), fall = A >= STREAM_A ? 1 : 0; if (fall && drop > 0.16) K = Math.max(K, Math.ceil(run / 0.85));
     for (let i = 0; i <= K; i++) {
