@@ -1,0 +1,323 @@
+/* The ground as it is drawn and walked on: a tile's valleys with the streams cut into them, and the small forms that
+   weather leaves behind: gullies, river cliffs and gravel bars, outcrops, landslips and peat hags. It also says what
+   grows where. Runs in the workers. */
+import { clamp, lerp, smooth, hash, hashi, gnoise, fbm, rng } from './util.js';
+import { TILE, CELL, MARGIN, GN, SEG, PSEG, STREAM_A, baseLevel, mountain, spline } from './landform.js';
+
+const tiles = new Map();
+export const tileKey = (i, j) => i + ',' + j;
+export const addTile = t => tiles.set(tileKey(t.tx, t.tz), t);
+export const dropTile = k => tiles.delete(k);
+
+// the valleys: tiles are blended over the strip they share
+const D = [0, 0], BL = 150;
+export const V = { h: 0, gx: 0, gz: 0, wet: 0 };
+// the lake at a point: its level, and how near the point is to it, 1 in the water to 0 some eighty metres off
+const LK = { level: -1e9, near: 0 };
+function lakeAt(x, z) {
+  const i = Math.floor(x / TILE), j = Math.floor(z / TILE), t = tiles.get(tileKey(i, j)); LK.near = 0; if (!t || !t.lakes) return 0; const u = (x - i * TILE) / CELL + MARGIN, v = (z - j * TILE) / CELL + MARGIN, a = Math.floor(u), b = Math.floor(v), p = u - a, q = v - b, c = b * GN + a, E = t.shore, K = t.lakes;
+  LK.near = (E[c] * (1 - p) + E[c + 1] * p) * (1 - q) + (E[c + GN] * (1 - p) + E[c + GN + 1] * p) * q; LK.level = Math.max(K[c], K[c + 1], K[c + GN], K[c + GN + 1]); return LK.near;
+}
+// the bank that holds a lake in: the height below which the ground round it never falls, level where the drawn water ends
+// and sloping away on both sides. The stream that leaves the lake keeps to it too, and so goes out at the lake's own level
+export const lakeNear = (x, z) => lakeAt(x, z);
+function sill(x, z) { const n = lakeAt(x, z); return n < 0.02 || LK.level < -1e8 ? -1e9 : LK.level - (n > 0.74 ? (n - 0.74) * 26 : n < 0.4 ? (0.4 - n) * 34 : 0); }
+function valley(x, z) {
+  const i = Math.floor(x / TILE), j = Math.floor(z / TILE), fx = x - i * TILE, fz = z - j * TILE; let sw = 0; V.h = V.gx = V.gz = V.wet = 0;
+  const wx = t => t === 0 ? Math.min(smooth(-BL, BL, fx), smooth(-BL, BL, TILE - fx)) : t < 0 ? 1 - smooth(-BL, BL, fx) : 1 - smooth(-BL, BL, TILE - fx);
+  const wz = t => t === 0 ? Math.min(smooth(-BL, BL, fz), smooth(-BL, BL, TILE - fz)) : t < 0 ? 1 - smooth(-BL, BL, fz) : 1 - smooth(-BL, BL, TILE - fz);
+  for (let b = fz < BL ? -1 : 0; b <= (fz > TILE - BL ? 1 : 0); b++) for (let a = fx < BL ? -1 : 0; a <= (fx > TILE - BL ? 1 : 0); a++) {
+    const w = wx(a) * wz(b); if (w <= 0) continue; const t = tiles.get(tileKey(i + a, j + b)); if (!t) continue;
+    const u = (fx - a * TILE) / CELL + MARGIN, v = (fz - b * TILE) / CELL + MARGIN, c = Math.floor(v) * GN + Math.floor(u);
+    V.h += w * spline(t.h, GN, u, v, D); V.gx += w * D[0] / CELL; V.gz += w * D[1] / CELL;
+    const p = u % 1, q = v % 1; V.wet += w * ((t.wet[c] * (1 - p) + t.wet[c + 1] * p) * (1 - q) + (t.wet[c + GN] * (1 - p) + t.wet[c + GN + 1] * p) * q); sw += w;
+  }
+  if (sw > 0) { V.h /= sw; V.gx /= sw; V.gz /= sw; V.wet /= sw; }
+}
+
+// where two tiles are blended the ground is neither's own, and a stream keeps its depth below what it has become
+function streamLevel(t, x, z, level) {
+  const s = sill(x, z); if (s > level && s - level < 14) return s - 0.015;
+  const fx = x - t.tx * TILE, fz = z - t.tz * TILE; if (fx > BL && fz > BL && fx < TILE - BL && fz < TILE - BL) return level;
+  valley(x, z); return level + V.h - spline(t.h, GN, clamp(fx / CELL + MARGIN, 1, GN - 3), clamp(fz / CELL + MARGIN, 1, GN - 3));
+}
+
+/* ---------- a region: the streams and paths near a piece of ground, sorted into bins ---------- */
+export class Region {
+  constructor(x0, z0, size, cell) {
+    this.x0 = x0; this.z0 = z0; this.cell = cell; const bin = this.bin = Math.max(8, size / 40), B = this.B = Math.ceil(size / bin) + 2; this.bins = new Array(B * B);
+    const S = this.S = [], P = this.P = [], pad = 24, inc = (a, b, r) => Math.max(a, b) > 0 && r;
+    for (let j = Math.floor((z0 - 900) / TILE); j <= Math.floor((z0 + size + 900) / TILE); j++) for (let i = Math.floor((x0 - 900) / TILE); i <= Math.floor((x0 + size + 900) / TILE); i++) {
+      const t = tiles.get(tileKey(i, j)); if (!t) continue; const s = t.segs, p = t.paths;
+      if (cell <= 64) for (let q = 0; q < s.length; q += SEG) {
+        const hw = Math.max(s[q + 3], s[q + 7]); if (hw < cell * 0.12 || (cell >= 8 && hw < 1.1)) continue;
+        const r = pad + hw; if (Math.max(s[q], s[q + 4]) < x0 - r || Math.min(s[q], s[q + 4]) > x0 + size + r || Math.max(s[q + 1], s[q + 5]) < z0 - r || Math.min(s[q + 1], s[q + 5]) > z0 + size + r) continue;
+        this.put(S.length, s[q], s[q + 1], s[q + 4], s[q + 5], Math.max(hw, cell * 0.7) * 1.5 + (hw > 6 ? 18 : 5 + hw * 2), 0); const at = S.length; for (let e = 0; e < SEG; e++) S.push(s[q + e]); if (s[q + 9] < 5e7) { S[at + 2] = streamLevel(t, s[q], s[q + 1], s[q + 2]); S[at + 6] = streamLevel(t, s[q + 4], s[q + 5], s[q + 6]); }
+      }
+      if (cell <= 8) for (let q = 0; q < p.length; q += PSEG) {
+        if (Math.max(p[q], p[q + 2]) < x0 - 4 || Math.min(p[q], p[q + 2]) > x0 + size + 4 || Math.max(p[q + 1], p[q + 3]) < z0 - 4 || Math.min(p[q + 1], p[q + 3]) > z0 + size + 4) continue;
+        this.put(P.length, p[q], p[q + 1], p[q + 2], p[q + 3], Math.max(2.4, cell * 1.4), 1); for (let e = 0; e < PSEG; e++) P.push(p[q + e]);
+      }
+    }
+  }
+  put(id, ax, az, bx, bz, r, kind) {
+    const { bin, B, x0, z0, bins } = this, f = v => clamp(Math.floor(v / bin) + 1, 0, B - 1);
+    for (let j = f(Math.min(az, bz) - r - z0); j <= f(Math.max(az, bz) + r - z0); j++) for (let i = f(Math.min(ax, bx) - r - x0); i <= f(Math.max(ax, bx) + r - x0); i++) (bins[j * B + i] ||= [[], []])[kind].push(id);
+  }
+  /* The ground at a point. o.h its height; o.wood, moor, rock, wet, path, gravel, bare, rough what covers it, 0 to 1;
+     o.q the distance outside the nearest stream's edge (negative in the water), o.sw its half width, o.level its water. */
+  at(x, z, o) {
+    valley(x, z); const c = this.cell, H = V.h, slope = Math.hypot(V.gx, V.gz), rel = H - baseLevel(x), lk = lakeAt(x, z), lv = LK.level, calm = lk > 0 ? 1 - 0.85 * smooth(0, 0.5, lk) * (1 - smooth(1, 7, Math.abs(H - lv))) : 1; let wet = V.wet; if (lk > 0.3) wet = Math.max(wet, 0.8 * smooth(0.3, 0.6, lk) * (1 - smooth(0.5, 4, H - lv)));
+    const n5 = fbm(x / 480, z / 480, 200, 3), n1 = gnoise(x / 95, z / 95, 204), reg = gnoise(x / 3100, z / 3100, 205);
+    const alp = mountain(x, z) * smooth(150, 300, rel + 40 * n1);
+    const moor = (1 - 0.6 * smooth(430, 640, rel + 50 * n1)) * smooth(112, 156, rel + 46 * n5 + 14 * n1) * (1 - 0.75 * smooth(0.34, 0.6, slope));
+    const rough = smooth(26, 84, rel + 60 * gnoise(x / 260, z / 260, 206) + slope * 60) * (1 - moor);
+    const flood = 1 - smooth(1.5, 7, rel);
+    let w = 1.25 * n5 + 0.42 * n1 + 0.26 * reg + 0.42 * smooth(0.14, 0.42, slope) + 0.12 * wet - 0.45 * flood - 0.95 * smooth(128, 190, rel + 24 * n1) - 0.07;
+    w -= 0.6 * smooth(0.45, 0.8, gnoise(x / 60, z / 60, 207)); const wood = smooth(0, 0.16, w);
+    let h = H, rock = 0, bare = 0, gravel = 0;
+    // folds and bumps too small for the valleys' grid; each fades out where the spacing of the points cannot carry it
+    const f = l => 1 - smooth(l * 0.22, l * 0.5, c), dry = (1 - 0.85 * flood) * calm;
+    if (c < 32) h += 2.2 * dry * gnoise(x / 74, z / 74, 210) * f(74);
+    if (c < 12) h += 0.75 * dry * gnoise(x / 23, z / 23, 211) * f(23);
+    if (c < 4) h += calm * (0.16 + 0.12 * moor) * gnoise(x / 6.1, z / 6.1, 212) * f(6.1);
+    if (c < 1) h += (0.05 + 0.07 * moor + 0.05 * wood) * gnoise(x / 1.7, z / 1.7, 213);
+    // outcrops: where a hard bed comes to the surface on a steep slope it stands out as a crag. The beds lie tilted, few of
+    // them are hard, and each is broken along its length by gullies, so that no two crags are alike or run far
+    if (c < 32 && slope > 0.2 && rel > 40) {
+      const u = H + 0.055 * x - 0.034 * z + 30 * gnoise(x / 610, z / 610, 216), T = 46, rag = 7 * gnoise(x / 37, z / 37, 217) + 3 * gnoise(x / 13, z / 13, 218) + 1.2 * gnoise(x / 4.3, z / 4.3, 229), bed = (u + rag) / T, n = Math.floor(bed), t = bed - n, hard = hash(n, 7, 230);
+      const part = gnoise(x / 170 + n * 5.3, z / 170, 214) + 0.42 * gnoise(x / 46 + n * 3.1, z / 46, 215), a = smooth(40, 90, rel) * smooth(0.26, 0.5, slope) * smooth(0.5 - 0.45 * alp, 0.78, hard) * smooth(0.12 - 0.12 * alp, 0.42, part);
+      if (a > 0.01) { const m = 0.34 + 0.34 * hash(n, 8, 230), k = 0.1 + 0.1 * hash(n, 9, 230), up = smooth(m - k, m + k, t) - t; h += a * T * 0.4 * up * Math.sin(Math.PI * t) ** 0.5 * f(40); rock = a * smooth(m - k * 1.15, m - k * 0.5, t) * (1 - smooth(m + k * 0.6, m + k * 1.2, t)); gravel = 0.75 * a * smooth(0.05, 0.4, gnoise(x / 24, z / 24, 231) + 0.25) * (1 - smooth(m - k * 1.6, m - k * 0.9, t)) * smooth(0, 0.2, t); }
+    }
+    // the high faces of the mountains: bare rock in ribs and gullies, with scree lying wherever it is a little less steep
+    if (alp > 0.01 && c < 64) {
+      const n = gnoise(x / 140, z / 140, 232) + 0.5 * gnoise(x / 41, z / 41, 233), face = alp * smooth(0.6, 0.86, slope + 0.22 * n), rib = 1 - 2 * Math.abs(gnoise(x / 52 + 0.4 * n, z / 52, 234)), r2 = 1 - 2 * Math.abs(gnoise(x / 17, z / 17, 235));
+      if (face > 0.01) { h += face * (6.5 * (rib - 0.5) * f(52) + 2.4 * (r2 - 0.5) * f(17) + 0.8 * gnoise(x / 4.7, z / 4.7, 236) * f(4.7)); rock = Math.max(rock, face * smooth(-0.15, 0.25, rib + 0.4 * r2 - 0.2)); gravel = Math.max(gravel, 0.8 * face * (1 - rock)); }
+      const scree = alp * smooth(0.5, 0.62, slope + 0.1 * n) * smooth(-0.05, 0.3, gnoise(x / 75, z / 75, 237)); gravel = Math.max(gravel, 0.8 * scree * (1 - rock)); rock = Math.max(rock, 0.16 * scree);
+      const top = alp * smooth(470, 640, rel + 70 * n) * smooth(0.1, 0.45, gnoise(x / 19, z / 19, 238) + 0.35 * gnoise(x / 6, z / 6, 239) + 0.2); gravel = Math.max(gravel, 0.7 * top * (1 - rock)); if (c < 2) h += top * 0.22 * Math.max(0, gnoise(x / 2.3, z / 2.3, 240));
+    }
+    // landslips on steep open ground: a scar of bare soil with its fallen earth below
+    const slip = smooth(0.36, 0.5, slope) * smooth(0.56, 0.74, gnoise(x / 47, z / 47, 219) + 0.3 * gnoise(x / 11, z / 11, 220) + 0.16 * gnoise(x / 3.1, z / 3.1, 241)) * (1 - 0.7 * wood) * (1 - Math.min(1, rock + gravel));
+    if (slip > 0.01) { h -= 1.1 * slip * f(20); bare = Math.max(bare, slip * 0.75); }
+    // peat hags: the flat tops of the moor, cut by the rain into banks and channels of bare peat
+    const hagP = moor * (1 - smooth(0.08, 0.17, slope)) * smooth(0.05, 0.3, gnoise(x / 210, z / 210, 221));
+    if (hagP > 0.01) {
+      const u = x + 5 * gnoise(x / 16, z / 16, 222), v = z + 5 * gnoise(x / 16, z / 16, 223), r = Math.abs(gnoise(u / 19, v / 19, 224)), g = hagP * (1 - smooth(0.05, 0.13, r));
+      h -= 0.95 * g * f(9); bare = Math.max(bare, g); wet = Math.min(1, wet + 0.5 * g);
+    }
+    if (lk > 0.02) { const s = sill(x, z) + 0.34 + 0.22 * gnoise(x / 7, z / 7, 244), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4; }
+    // streams, gullies and the large rivers
+    let falls = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
+    if (b) {
+      let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0; const L = b[0];
+      for (let k = 0; k < L.length; k++) {
+        const i = L[k], ax = S[i], az = S[i + 1], ex = S[i + 4] - ax, ez = S[i + 5] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1);
+        const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + 1.5 * Math.max(0, d - hw)); if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
+      }
+      if (bi >= 0) {
+        const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
+        sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; const fall = smooth(0.7, 1.6, (S[i + 2] - S[i + 6]) / (Math.hypot(S[i + 4] - S[i], S[i + 5] - S[i + 1]) + 1e-6)); falls = fall; const edge = 1 + 0.16 * gnoise(x / (2 + hw0 * 0.5), z / (2 + hw0 * 0.5), 225), hq = hw * edge; q = bd - hq;
+        {
+          const dep = 0.1 + 0.3 * Math.pow(hw0, 0.7), outer = Math.max(0, -side), inner = Math.max(0, side), top = Math.max(h, level + 0.26 + 0.1 * hw0);
+          if (q < 0) { const u = bd / hq; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); gravel = 1 - fall; rock = Math.max(rock, fall); }
+          else {
+            const bw = (0.45 + 0.3 * hw0 + Math.min(top - level, 6) * 0.95) * (1 - 0.7 * outer) * (1 + 1.5 * inner), t = smooth(0, bw, q), keep = 1 - smooth(hw0 + 3, hw0 * 1.5 + 5, q);
+            const bed = level + (top - level) * (inner > 0.15 ? t * t : t); h = q < bw ? bed : Math.max(h, lerp(h, level + 0.26 + 0.1 * hw0, keep));
+            const e = (1 - t) * smooth(0, 0.35, top - level); gravel = Math.max((1 - smooth(0, 0.35, q)) * 0.8, inner * 1.4 * (1 - smooth(bw * 0.35, bw * 0.8, q))); bare = Math.max(bare, e * (0.35 + 0.65 * outer + 0.25 * gnoise(x / 4, z / 4, 227)) * (1 - gravel));
+            wet = Math.max(wet, 0.85 * (1 - smooth(0, 3 + hw0, q))); if (fall > 0) rock = Math.max(rock, fall * (1 - smooth(1, 2.5 + hw0, q)));
+          }
+        }
+      }
+      if (gi >= 0 && q > 0) {                               // a gully, dry but for rain, cut into whatever bank it comes down
+        const i = gi, hw0 = lerp(S[i + 3], S[i + 7], gt), hw = Math.max(hw0, c * 0.7), a = S[i + 9] / STREAM_A, near = smooth(0, 2.5, q), e = (0.12 + 0.85 * a * a) * Math.min(1, hw0 / hw) * near, wd = 0.5 + 1.5 * a, t = 1 - smooth(0, wd + hw, gd);
+        h -= e * t; bare = Math.max(bare, t * t * (0.25 + 0.6 * a) * (1 - wood * 0.5) * near); if (bi < 0) { sw = hw0; area = S[i + 9]; level = h + e * t - e + 0.02; }
+      }
+      if (q > 0 && cap < h) h = cap;                        // no bank is steeper than earth will stand, nor the point of land between two streams
+      if (b[1].length && q > -0.2) {
+        let pd = 1e9, pi = -1; for (const i of b[1]) {
+          const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), d = Math.hypot(x - ax - ex * t, z - az - ez * t) / P[i + 4]; if (d < pd) { pd = d; pi = i; }
+        }
+        if (pi >= 0) {
+          const hw = P[pi + 4], d = pd * hw, e = Math.max(hw, c * 0.62) * (1 + 0.3 * gnoise(x / 2.3, z / 2.3, 228)), t = (1 - smooth(e * 0.55, e * 1.6, d)) * P[pi + 5] * Math.min(1, 1.15 * hw / Math.max(hw, c * 0.5));
+          path = t * smooth(-0.2, 0.3, q); h -= path * (0.07 + 0.2 * smooth(0.1, 0.4, slope) + 0.16 * smooth(0.45, 0.8, wet)) * (1 - rock) * (q < 4 ? smooth(0, 4, q) : 1);
+        }
+      }
+    }
+    // a lake: its shore is a strip of washed stones, and the ground goes on down beneath the water
+    if (lk > 0.5) {
+      const up = h - lv, d = up > 0 ? up / Math.max(slope, 0.06) : Math.max(up * 3, -30); gravel = Math.max(gravel, (1 - smooth(0.25, 0.9, Math.abs(up) - 0.35 * gnoise(x / 9, z / 9, 242))) * smooth(-0.35, 0.15, gnoise(x / 70, z / 70, 243)), up < 0 ? 0.6 : 0);
+      if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
+    }
+    o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
+    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; return o;
+  }
+}
+
+/* ---------- a piece of ground for drawing ----------
+   65 x 65 points and a skirt. Each point also carries the height and slope that the next coarser piece has there, towards
+   which it is drawn as it recedes, so that no step shows where one level gives way to the next. */
+export const Q = 64, VERTS = 65 * 65 + 4 * 65, nearestLevelCell = 0.5;
+const O = {};
+export function ground(x0, z0, size) {
+  const c = size / Q, R = new Region(x0 - c, z0 - c, size + 2 * c, c), M = Q + 3, h = new Float32Array(M * M), m = new Uint8Array(65 * 65 * 8), b = v => clamp(Math.round(v * 255), 0, 255);
+  const grass = c <= 1 ? new Float32Array(65 * 65 * 4) : null; let lo = 1e9, hi = -1e9;
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+    const x = x0 + (i - 1) * c, z = z0 + (j - 1) * c; R.at(x, z, O); h[j * M + i] = O.h;
+    if (i && j && i < M - 1 && j < M - 1) {
+      const k = ((j - 1) * 65 + i - 1) * 8; lo = Math.min(lo, O.h); hi = Math.max(hi, O.h);
+      m[k] = b(O.wood); m[k + 1] = b(O.moor); m[k + 2] = b(O.rock); m[k + 3] = b(O.wet); m[k + 4] = b(O.path); m[k + 5] = b(O.gravel); m[k + 6] = b(O.bare); m[k + 7] = b(O.rough);
+      if (grass) {
+        const g = k / 2; grass[g] = O.h; let d = (1 - smooth(0.15, 0.5, O.path)) * (1 - smooth(0.1, 0.4, O.rock)) * (1 - smooth(0.25, 0.6, O.bare)) * (1 - smooth(0.1, 0.35, O.gravel)) * smooth(-0.05, 0.25, O.q);
+        grass[g + 1] = d * (1 - 0.72 * O.wood) * lerp(1, 0.75, O.moor); grass[g + 2] = clamp(O.moor + 0.45 * O.rough, 0, 1); grass[g + 3] = clamp(0.55 * O.wet + 0.45 * (1 - O.rel / 160) - 0.2 * O.wood, 0, 1);
+      }
+    }
+  }
+  const C = 2 * c, K = Q / 2 + 3, p = new Float32Array(K * K), R2 = new Region(x0 - C, z0 - C, size + 2 * C, C);
+  for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) p[j * K + i] = R2.at(x0 + (i - 1) * C, z0 + (j - 1) * C, O).h;
+  const y = new Float32Array(VERTS * 2), n = new Int16Array(VERTS * 4), mk = new Uint8Array(VERTS * 8), s = v => Math.round(clamp(v, -1, 1) * 32767);
+  const put = (k, i, j, drop) => {
+    const a = (j + 1) * M + i + 1, ny = 1 / Math.hypot(1, (h[a + 1] - h[a - 1]) / C, (h[a + M] - h[a - M]) / C);
+    const i2 = i >> 1, j2 = j >> 1, e = (j2 + 1) * K + i2 + 1, g = (q) => { const gx = (p[q + 1] - p[q - 1]) / (2 * C), gz = (p[q + K] - p[q - K]) / (2 * C), l = 1 / Math.hypot(1, gx, gz); return [p[q], -gx * l, -gz * l]; };
+    // the coarser piece's squares are cut from lower left to upper right, as these are
+    const ci = i & 1, cj = j & 1, A = g(e + (ci && cj ? 1 : 0)), E = ci || cj ? g(e + (ci && cj ? K : ci ? 1 : K)) : A;
+    y[k * 2] = h[a] - drop; y[k * 2 + 1] = (A[0] + E[0]) / 2 - drop; n[k * 4] = s(-(h[a + 1] - h[a - 1]) / C * ny); n[k * 4 + 1] = s(-(h[a + M] - h[a - M]) / C * ny); n[k * 4 + 2] = s((A[1] + E[1]) / 2); n[k * 4 + 3] = s((A[2] + E[2]) / 2);
+    for (let q = 0; q < 8; q++) mk[k * 8 + q] = m[(j * 65 + i) * 8 + q];
+  };
+  for (let j = 0; j < 65; j++) for (let i = 0; i < 65; i++) put(j * 65 + i, i, j, 0);
+  const sk = c * 2.5 + 0.2; for (let i = 0; i < 65; i++) { const o = 65 * 65; put(o + i, i, 0, sk); put(o + 65 + i, i, 64, sk); put(o + 130 + i, 0, i, sk); put(o + 195 + i, 64, i, sk); }
+  return { y, n, m: mk, grass, lo: lo - sk, hi };
+}
+
+/* ---------- water ---------- */
+export function water(x0, z0, size) {
+  const still = new Float32Array(1024).fill(-1e9), pools = []; for (let b = 0; b < 32; b++) for (let a = 0; a < 32; a++) { const x = x0 + a * 16, z = z0 + b * 16; let m = 0; for (let e = 0; e < 4; e++) m = Math.max(m, lakeAt(x + (e & 1) * 15.99, z + (e >> 1) * 15.99)); if (m > 0.7) { lakeAt(x + 8, z + 8); still[b * 32 + a] = LK.level; pools.push([a * 16, b * 16, LK.level]); } }
+  const list = [], ends = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20);
+  for (let j = Math.floor((z0 - 40) / TILE); j <= Math.floor((z0 + size + 40) / TILE); j++) for (let i = Math.floor((x0 - 40) / TILE); i <= Math.floor((x0 + size + 40) / TILE); i++) {
+    const t = tiles.get(tileKey(i, j)); if (!t) continue; const s = t.segs;
+    for (let q = 0; q < s.length; q += SEG) {
+      const mx = (s[q] + s[q + 4]) / 2 - x0, mz = (s[q + 1] + s[q + 5]) / 2 - z0; if (mx < -40 || mz < -40 || mx > size + 40 || mz > size + 40) continue;
+      const dx = s[q + 4] - s[q], dz = s[q + 5] - s[q + 1], l = Math.hypot(dx, dz) + 1e-6, w = Math.sqrt(s[q + 9]);
+      for (const e of [0, 4]) { const k = key(s[q + e], s[q + e + 1]), v = ends.get(k); if (!v) ends.set(k, [dx / l * w, dz / l * w, (s[q + 2] - s[q + 6]) / l * w, w]); else { v[0] += dx / l * w; v[1] += dz / l * w; v[2] += (s[q + 2] - s[q + 6]) / l * w; v[3] += w; } }
+      if (mx >= 0 && mz >= 0 && mx < size && mz < size) { const p = s.slice(q, q + SEG); if (p[9] < 5e7) { p[2] = streamLevel(t, p[0], p[1], p[2]); p[6] = streamLevel(t, p[4], p[5], p[6]); } list.push(p); }
+    }
+  }
+  if (!list.length && !pools.length) return null;
+  // falls: how far the water has just dropped at each point, which wears off along the pool below
+  const churn = new Map(), falls = []; list.sort((a, b) => b[2] - a[2]); for (const s of list) {
+    if (s[9] < STREAM_A) continue; const a = key(s[0], s[1]), b = key(s[4], s[5]), l = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, d = s[2] - s[6], c = churn.get(a) || [0, 0, 0], steep = d / l > 0.75;
+    const v = steep ? [Math.min(1.3, c[0] + d * 0.42), c[1] + d, 0] : [c[0] * Math.exp(-l / 2.4), 0, 0]; if (!steep && c[1] > 1) falls.push(s[0] - x0, s[2], s[1] - z0, c[1], Math.max(s[3], 0.3), (s[4] - s[0]) / l, (s[5] - s[1]) / l, s[9]); if (v[0] > (churn.get(b)?.[0] || 0)) churn.set(b, v);
+  }
+  const strips = list.length, n = strips + pools.length, pos = new Float32Array(n * 12), flow = new Float32Array(n * 16), foam = new Float32Array(n * 4), idx = new Uint32Array(n * 6), R = new Region(x0, z0, size, 0.5); let lo = 1e9, hi = -1e9;
+  list.forEach((s, i) => {
+    for (let e = 0; e < 2; e++) {
+      const o = e * 4, v = ends.get(key(s[o], s[o + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, tx = v[0] / l, tz = v[1] / l, hw = s[o + 3], rill = s[9] < STREAM_A, wide = rill ? hw + 0.25 : hw * 1.55 + 1.1; let y = s[o + 2];
+      if (rill) { y = R.at(s[o], s[o + 1], O).h + 0.015; }
+      for (let d = 0; d < 2; d++) {
+        const k = i * 4 + e * 2 + d, sg = d ? 1 : -1; pos[k * 3] = s[o] - x0 - tz * wide * sg; pos[k * 3 + 1] = y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * wide * sg; lo = Math.min(lo, y); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
+        flow[k * 4] = tx; flow[k * 4 + 1] = tz; flow[k * 4 + 2] = v[2] / v[3]; flow[k * 4 + 3] = rill ? -(0.2 + s[9] / STREAM_A) : hw;
+      }
+    }
+    const k = i * 4; idx.set([k, k + 1, k + 2, k + 2, k + 1, k + 3], i * 6);
+  });
+  pools.forEach(([x, z, y], i) => { const k = (strips + i) * 4; for (let e = 0; e < 4; e++) { pos.set([x + (e & 1) * 16, y, z + (e >> 1) * 16], (k + e) * 3); flow.set([1, 0, 0, 99], (k + e) * 4); foam[k + e] = lakeAt(x0 + x + (e & 1) * 15.999, z0 + z + (e >> 1) * 15.999); } idx.set([k, k + 2, k + 1, k + 2, k + 3, k + 1], (strips + i) * 6); lo = Math.min(lo, y); hi = Math.max(hi, y); });
+  return { pos, flow, foam, falls: new Float32Array(falls), idx, lo, hi, strips, still: pools.length ? still : null };
+}
+
+/* ---------- what grows where ---------- */
+export const SPECIES = ['oak', 'ash', 'beech', 'birch', 'alder', 'willow', 'hawthorn', 'holly', 'hazel', 'pine', 'rowan', 'gorse'];
+const SP = Object.fromEntries(SPECIES.map((s, i) => [s, i])), BOULDER = SP.boulder = 12;
+const choose = (r, list) => { let t = 0; for (const e of list) t += Math.max(0, e[1]); r *= t; for (const e of list) { r -= Math.max(0, e[1]); if (r <= 0) return e[0]; } return list[0][0]; };
+export const TREE_TILE = 256, TREE_N = 8;                 // x, y, z, species, scale, turn, tint, chance
+function springs(x0, z0, size, f) {
+  for (let j = Math.floor((z0 - 5) / TILE); j <= Math.floor((z0 + size + 5) / TILE); j++) for (let i = Math.floor((x0 - 5) / TILE); i <= Math.floor((x0 + size + 5) / TILE); i++) {
+    const s = tiles.get(tileKey(i, j))?.springs; if (s) for (let q = 0; q < s.length; q += 5) if (s[q] > x0 - 5 && s[q + 1] > z0 - 5 && s[q] < x0 + size + 5 && s[q + 1] < z0 + size + 5) f(s[q], s[q + 1], s[q + 2], s[q + 3], s[q + 4], hashi(Math.round(s[q]), Math.round(s[q + 1]), 360));
+  }
+}
+export function trees(x0, z0) {
+  const out = [], R = new Region(x0, z0, TREE_TILE, 1), st = 4.9, n0 = Math.ceil(x0 / st), m0 = Math.ceil(z0 / st);
+  for (let j = m0; j * st < z0 + TREE_TILE; j++) for (let i = n0; i * st < x0 + TREE_TILE; i++) {
+    const x = (i + (hash(i, j, 300) - 0.5) * 0.92) * st, z = (j + (hash(i, j, 301) - 0.5) * 0.92) * st, r = hash(i, j, 302), k = hash(i, j, 303); if (x < x0 || z < z0 || x >= x0 + TREE_TILE || z >= z0 + TREE_TILE) continue;
+    const o = R.at(x, z, O); if (o.q < 0.6 || o.path > 0.06 || o.fall > 0.1) continue;
+    const bank = o.sw > 0.5 ? 1 - smooth(2, 7 + o.sw, o.q) : 0, com = gnoise(x / 230, z / 230, 304), high = smooth(60, 130, o.rel); let s = -1, sc = 1;
+    if (o.rock > 0.15 || (o.slope > 0.2 && o.rel > 70 && r < 0.012) || (o.moor > 0.4 && r < 0.004 + 0.03 * smooth(0.35, 0.6, gnoise(x / 80, z / 80, 305)))) {
+      if (o.rock > 0.15 ? r < 0.05 && o.slope < 0.62 : 1) { s = BOULDER; sc = 0.35 + 1.5 * k * k * k + (o.rock > 0.15 ? 0.3 : 0); }
+    } else if (o.bare > 0.5 || o.gravel > 0.2) continue;
+    else if (r < o.wood * 0.62) {
+      const dry = 1 - smooth(0.4, 0.7, o.wet), edge = 1 - smooth(0.5, 1, o.wood);
+      s = choose(k, [[SP.oak, 3.2 * (1 - high) * (1 - edge * 0.5)], [SP.ash, 1.6 * (1 - high) + com], [SP.beech, dry * (com > 0.15 ? 9 * (com - 0.15) * 4 : 0) * (1 - high)], [SP.birch, 0.7 + 3 * high + (com < -0.3 ? 2 : 0)],
+        [SP.pine, com < -0.25 ? 5 * high + 0.7 : 0.15], [SP.hazel, 1.9 * (1 - high)], [SP.holly, 0.9], [SP.hawthorn, 0.35 + 3 * edge], [SP.rowan, 0.2 + 1.2 * high], [SP.alder, 5 * smooth(0.55, 0.8, o.wet) * (1 - high)], [SP.willow, 2 * bank]]);
+      sc = 0.72 + 0.5 * hash(i, j, 306);
+    } else if (r < o.wood * 0.62 + bank * 0.2 * (1 - 0.8 * o.moor)) { s = choose(k, [[SP.alder, 3], [SP.willow, 2.2 * (1 - high)], [SP.hawthorn, 0.8], [SP.ash, 0.5], [SP.rowan, 2 * high]]); sc = 0.6 + 0.55 * hash(i, j, 306); }
+    else {
+      const u = 1 - (r - o.wood * 0.62), scrub = smooth(0.1, 0.45, gnoise(x / 120, z / 120, 307) + 0.3 * gnoise(x / 28, z / 28, 308)) * (1 - o.flood), gz = o.rough * smooth(0.12, 0.4, gnoise(x / 70, z / 70, 309)) * (1 - smooth(0.3, 0.6, o.wet));
+      if (u > 1 - 0.0016 * (1 - o.moor)) { s = choose(k, [[SP.oak, 3], [SP.ash, 1.4], [SP.hawthorn, 2 + 2 * o.rough], [SP.beech, 0.6]]); sc = 0.95 + 0.35 * hash(i, j, 306); }
+      else if (u > 1 - 0.0016 - 0.055 * scrub * (1 - o.moor)) { s = choose(k, [[SP.hawthorn, 4], [SP.hazel, 0.8 * (1 - high)], [SP.birch, 0.7], [SP.rowan, high]]); sc = 0.5 + 0.6 * hash(i, j, 306); }
+      else if (u > 1 - 0.06 - 0.26 * gz) { s = SP.gorse; sc = 0.55 + 0.75 * hash(i, j, 306); }
+      else if (o.moor > 0.2 && u > 1 - 0.0012) { s = k < 0.6 ? SP.hawthorn : k < 0.85 ? SP.rowan : SP.pine; sc = 0.45 + 0.3 * k; }
+    }
+    // trees and bushes grow smaller and fewer towards the high ground, and stop below the tops
+    if (s >= 0 && s !== BOULDER) { const up = smooth(128, 182, o.rel + 22 * gnoise(x / 140, z / 140, 313)); if (hash(i, j, 314) < up) continue; sc *= 1 - 0.4 * up; }
+    if (s >= 0) out.push(x - x0, o.h - (s === BOULDER ? 0.12 * sc : 0.08), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312));
+  }
+  // streams rise from among rocks: a ring of them, open on the side the water leaves by
+  springs(x0, z0, TREE_TILE, (sx, sz, level, dx, dz, n) => {
+    for (let k = 0; k < 6; k++) {
+      const a = (k - 2.5) * 0.62 + 0.3 * (hash(n, k, 361) - 0.5), ux = -dx * Math.cos(a) + dz * Math.sin(a), uz = -dz * Math.cos(a) - dx * Math.sin(a), sc = (0.34 + 0.34 * hash(n, k, 362)) * (k === 2 || k === 3 ? 1.35 : 1), r = 0.2 + sc * 0.95 + 0.35 * hash(n, k, 363), x = sx + ux * r, z = sz + uz * r;
+      if (x < x0 || z < z0 || x >= x0 + TREE_TILE || z >= z0 + TREE_TILE) continue; out.push(x - x0, R.at(x, z, O).h - 0.2 * sc, z - z0, BOULDER, sc, hash(n, k, 364) * 6.2832, hash(n, k, 365), hash(n, k, 366));
+    }
+  });
+  return new Float32Array(out);
+}
+
+// plants of the ground, drawn near the eye only
+export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle'];
+const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
+export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
+export function plants(x0, z0) {
+  const out = [], R = new Region(x0, z0, PLANT_TILE, 0.5), st = 0.8, a0 = Math.ceil(x0 / st), b0 = Math.ceil(z0 / st);
+  for (let j = b0; j * st < z0 + PLANT_TILE; j++) for (let i = a0; i * st < x0 + PLANT_TILE; i++) {
+    const x = (i + (hash(i, j, 320) - 0.5) * 0.95) * st, z = (j + (hash(i, j, 321) - 0.5) * 0.95) * st; if (x < x0 || z < z0 || x >= x0 + PLANT_TILE || z >= z0 + PLANT_TILE) continue;
+    const r = hash(i, j, 322), k = hash(i, j, 323), o = R.at(x, z, O), w = o.wood, open = (1 - w) * (1 - o.moor), p = (l, s) => gnoise(x / l, z / l, s); let list = null, s = -1, sc = 0.75 + 0.5 * hash(i, j, 324);
+    if (o.q < 0.05) {
+      if (o.area >= STREAM_A) {
+        const dep = o.level - o.h; if (o.fall > 0.1) { /* nothing lies on a fall */ } else if (dep < 1.6 && r < (o.sw < 3 ? 0.2 : 0.05)) { s = PL.stone; sc = (0.3 + 1.1 * k * k) * Math.min(1, 0.45 + o.sw * 0.35); } else if (r > 0.45 && dep < 0.4 && o.sw > 2 && p(14, 330) > 0.1 && o.q > -2) s = PL.reed;
+      }
+    } else if (o.gravel > 0.25) { if (r < 0.5) { s = r < 0.1 ? PL.stone : PL.cobble; sc = 0.4 + 0.8 * k; } }
+    else if (o.rock > 0.2) { const lie = smooth(0.05, 0.4, p(17, 356) + 0.5 * p(5, 357)); if (o.fall < 0.1 && r < 0.004 + 0.1 * lie) { s = PL.stone; sc = 0.22 + 1.1 * k * k * k; } }
+    else if (o.path > 0.12) { if (r < 0.06) { s = PL.cobble; sc = 0.3 + 0.35 * k; } }
+    else if (o.bare > 0.45) { if (r < 0.13) { s = PL.stone; sc = 0.25 + 0.6 * k * k; } else if (o.moor > 0.5 && r > 0.8) s = PL.cotton; }
+    else {
+      const bank = o.sw > 0.4 ? 1 - smooth(0.3, 2.5 + o.sw * 0.3, o.q) : 0, edge = 4 * w * (1 - w), damp = smooth(0.45, 0.75, o.wet), up = 1 - o.rough;
+      list = [[PL.bluebell, 1.5 * w * smooth(-0.05, 0.25, p(38, 331))], [PL.garlic, 1.6 * w * damp * smooth(0, 0.3, p(30, 332))], [PL.fern, 0.2 * w * (0.4 + damp) + 0.1 * w * p(16, 333)], [PL.bramble, 0.1 * edge + 0.05 * w * smooth(0, 0.3, p(21, 334))],
+        [PL.bracken, 0.85 * smooth(0.05, 0.3, p(55, 335) + 0.3 * p(13, 336)) * o.rough * (1 - damp) * (1 - 0.65 * w) + 0.3 * edge * smooth(0, 0.3, p(24, 337))],
+        [PL.parsley, 0.28 * edge * up + 0.35 * bank * (1 - o.moor) * smooth(-0.1, 0.2, p(17, 338)) + 0.12 * open * up * smooth(0.2, 0.45, p(44, 339))], [PL.buttercup, open * (0.06 + 0.55 * smooth(0.05, 0.4, p(48, 340))) * (0.5 + 0.5 * up)], [PL.daisy, open * up * 0.6 * smooth(0.12, 0.45, p(37, 341))],
+        [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, 0.25 * edge * up * smooth(0.15, 0.4, p(15, 345))],
+        [PL.heather, o.moor * (1 - 0.8 * damp) * 1.6 * smooth(-0.3, 0.1, p(41, 346) + 0.5 * p(9, 347))], [PL.bilberry, o.moor * 0.45 * smooth(-0.1, 0.3, p(26, 348)) + 0.1 * w * o.rough], [PL.cotton, o.moor * damp * 0.5 * smooth(0, 0.3, p(19, 349))],
+        [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w]];
+      let t = 0; for (const e of list) t += Math.max(0, e[1]); if (r < Math.min(0.96, t)) s = choose(k, list); if (s === PL.stone) sc = 0.3 + 1.2 * hash(i, j, 325) ** 3;
+    }
+    if (s >= 0) { const c = v => clamp(Math.round((v + 1) * 127), 0, 254); out.push(x - x0, o.h, z - z0, s, sc, hash(i, j, 326) * 6.2832, hash(i, j, 327), c(-V.gx) * 256 + c(-V.gz)); }
+  }
+  // ferns, rushes and stones close in over a stream's source
+  springs(x0, z0, PLANT_TILE, (sx, sz, level, dx, dz, n) => {
+    for (let k = 0; k < 26; k++) {
+      const a = (hash(n, k, 371) - 0.5) * 4.6, r = 0.35 + 1.7 * hash(n, k, 372), x = sx + (-dx * Math.cos(a) + dz * Math.sin(a)) * r, z = sz + (-dz * Math.cos(a) - dx * Math.sin(a)) * r; if (x < x0 || z < z0 || x >= x0 + PLANT_TILE || z >= z0 + PLANT_TILE) continue;
+      const o = R.at(x, z, O), u = hash(n, k, 373), s = o.q < 0.1 ? PL.stone : o.moor > 0.5 ? (u < 0.45 ? PL.rush : u < 0.75 ? PL.heather : PL.stone) : u < 0.4 ? PL.fern : u < 0.72 ? PL.rush : u < 0.82 ? PL.iris : PL.stone, c = v => clamp(Math.round((v + 1) * 127), 0, 254);
+      out.push(x - x0, o.h, z - z0, s, (s === PL.stone ? 0.5 : 0.65) + 0.5 * hash(n, k, 374), hash(n, k, 375) * 6.2832, hash(n, k, 376), c(-V.gx) * 256 + c(-V.gz));
+    }
+  });
+  return new Float32Array(out);
+}
+// one point, for finding a place to stand
+export function probe(x, z) { const o = new Region(x - 1, z - 1, 2, 0.5).at(x, z, {}); return o; }
+// open ground beside a path with a stream near and a view: where a visitor first stands
+export function findStart(tx, tz) {
+  const t = tiles.get(tileKey(tx, tz)); let best = null, bs = -1e9; const p = t.paths;
+  for (let q = 0; q < p.length; q += PSEG * 7) {
+    const x = p[q], z = p[q + 1]; if (Math.abs(x - (tx + 0.5) * TILE) > 1500 || Math.abs(z - (tz + 0.5) * TILE) > 1500) continue;
+    valley(x, z); const rel = V.h - baseLevel(x); if (rel < 25 || rel > 130) continue; const g = [V.gx, V.gz], o = probe(x, z); if (o.wood > 0.25 || o.q < 3) continue;
+    let s = 1.4 - Math.abs(rel - 70) / 60 - Math.abs(Math.hypot(...g) - 0.15) * 3 + (hash(x | 0, z | 0, 360)) * 0.4; let near = 0; for (let a = 0; a < 8; a++) near += probe(x + 70 * Math.cos(a * 0.785), z + 70 * Math.sin(a * 0.785)).wood; s += near > 0.6 && near < 4 ? 0.8 : 0;
+    const l = Math.hypot(...g) + 1e-6, v0 = V.h; valley(x - g[0] / l * 500, z - g[1] / l * 500); s += Math.min(1, (v0 - V.h) / 60); if (s > bs) { bs = s; best = { x, z, yaw: Math.atan2(g[0], g[1]) }; }
+  }
+  return best || { x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, yaw: 0 };
+}

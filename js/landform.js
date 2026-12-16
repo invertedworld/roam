@@ -1,0 +1,364 @@
+/* The land at the scale of valleys.
+
+   The world is cut into tiles of 4,096 m. A tile is made by a landscape-evolution model run over a window of 8,192 m
+   that has the tile at its middle: water is routed over the ground, its gathering flow cuts the valleys, and soil
+   creep rounds the hilltops. The large rivers are laid down beforehand by formula (riverAt), one to every 5.2 km from
+   north to south, all falling gently to the east for ever; they are the base level to which everything else erodes, so a
+   catchment is never larger than the window's margin can hold, and neighbouring tiles agree about the ground they share.
+
+   A tile holds a height every 16 m, the area drained through each point, the streams and the paths. landscape.js turns
+   tiles into the ground that is drawn and walked on. */
+import { clamp, lerp, smooth, hash, gnoise, fbm } from './util.js';
+
+export const TILE = 4096, CELL = 16, MARGIN = 14;         // MARGIN: cells kept beyond the tile's edge on each side
+export const GN = TILE / CELL + 2 * MARGIN + 1;           // points along the side of a tile's kept grid
+const WINDOW = 8192, APRON = (WINDOW - TILE) / 2;
+const RS = 5200;                                          // spacing of the large rivers
+const FALL = 0.0021;                                      // fall of the large rivers, metres to the metre east
+
+/* ---------- the large rivers ---------- */
+export const baseLevel = x => -FALL * x;
+function valleyZ(k, x) {
+  return k * RS + 1250 * gnoise(x / 5200, k * 7.31, 101) + 420 * gnoise(x / 2300, k * 3.17, 102) + 90 * gnoise(x / 800, k * 5.7, 103);
+}
+export function riverHalfWidth(k, x) { return 8.5 + 3 * gnoise(x / 1900, k * 2.3, 104); }
+export function riverAt(k, t) {                           // a point on river k; t runs roughly with x
+  const L = 430, ph = t / L * Math.PI * 2 + 2.2 * gnoise(t / 1700, k * 1.9, 105);
+  const A = 58 + 38 * gnoise(t / 900, k * 4.4, 106), sl = (valleyZ(k, t + 20) - valleyZ(k, t - 20)) / 40, n = Math.hypot(1, sl);
+  const lat = A * Math.sin(ph), lon = -A * 0.62 * Math.sin(2 * ph);
+  return [t + (lon - sl * lat) / n, valleyZ(k, t) + (sl * lon + lat) / n];
+}
+// height of the uneroded country above the rivers, from low farmland-like hills to moor
+export function upland(x, z) {
+  const a = 0.5 + 0.62 * gnoise(x / 6400, z / 6400, 110) + 0.22 * gnoise(x / 2900, z / 2900, 111);
+  return 55 + 235 * Math.pow(smooth(0.12, 0.92, a), 1.15) ;
+}
+// where the country is mountainous, 0 to 1: regions some ten kilometres across, with hills and dales between them
+export function mountain(x, z) { return smooth(0.16, 0.56, gnoise(x / 13000 + 0.37, z / 13000 + 0.21, 112) + 0.22 * gnoise(x / 4700, z / 4700, 113)); }
+
+/* The model's grid has eight directions, and valleys cut on it run straight along them. Its ground is therefore read
+   through a gentle bending of the map, the same everywhere: bend gives the point of the model that lies at a point of the
+   world, and unbend the reverse. */
+const BEND = [0, 0];
+function bend(x, z) {
+  BEND[0] = x + 74 * gnoise(x / 520, z / 520, 180) + 26 * gnoise(x / 170, z / 170, 181) + 8 * gnoise(x / 62, z / 62, 184); BEND[1] = z + 74 * gnoise(x / 520, z / 520, 182) + 26 * gnoise(x / 170, z / 170, 183) + 8 * gnoise(x / 62, z / 62, 185); return BEND;
+}
+// (a tile's own points are found from a table of the bending, kept while it is made)
+const TAB = { x: 0, z: 0, n: 0, v: null };
+function tabulate(x, z, n) { TAB.x = x; TAB.z = z; TAB.n = n; const v = TAB.v ||= new Float64Array(n * n * 2); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const X = x + i * CELL, Z = z + j * CELL, k = (j * n + i) * 2; bend(X, Z); v[k] = BEND[0] - X; v[k + 1] = BEND[1] - Z; } }
+function unbend(a, b) {
+  let x = a, z = b; const { n, v } = TAB;
+  for (let i = 0; i < 12; i++) {
+    const u = (x - TAB.x) / CELL, w = (z - TAB.z) / CELL, p = Math.floor(u), q = Math.floor(w); let ex, ez;
+    if (p >= 0 && q >= 0 && p < n - 1 && q < n - 1) { const k = (q * n + p) * 2, f = u - p, g = w - q, A = (1 - f) * (1 - g), B = f * (1 - g), C = (1 - f) * g, D = f * g, m = k + n * 2; ex = a - x - (v[k] * A + v[k + 2] * B + v[m] * C + v[m + 2] * D); ez = b - z - (v[k + 1] * A + v[k + 3] * B + v[m + 1] * C + v[m + 3] * D); } else { bend(x, z); ex = a - BEND[0]; ez = b - BEND[1]; }
+    x += ex * 0.8; z += ez * 0.8; if (ex * ex + ez * ez < 1e-4) break;
+  }
+  return [x, z];
+}
+
+/* ---------- erosion ---------- */
+const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1], DL = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2];
+
+class Heap {                                              // a binary heap of cells, lowest first
+  constructor(n) { this.k = new Float32Array(n); this.v = new Int32Array(n); this.n = 0; }
+  push(k, v) { let i = this.n++; const K = this.k, V = this.v; while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; }
+  pop() {
+    const K = this.k, V = this.v, r = V[0], k = K[--this.n], v = V[this.n], n = this.n; let i = 0;
+    for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= k) break; K[i] = K[c]; V[i] = V[c]; i = c; }
+    K[i] = k; V[i] = v; return r;
+  }
+}
+
+class Sim {
+  constructor(N, cell, x0, z0) {
+    this.N = N; this.cell = cell; this.x0 = x0; this.z0 = z0; const n = N * N;
+    this.h = new Float32Array(n); this.sink = new Uint8Array(n); this.base = new Float32Array(n); this.kf = new Float32Array(n);
+    this.rcv = new Int32Array(n); this.len = new Float32Array(n); this.order = new Int32Array(n); this.area = new Float32Array(n);
+    this.done = new Uint8Array(n); this.heap = new Heap(n); this.tmp = new Float32Array(n); this.setBase(); this.steep = new Float32Array(n); for (let c = 0; c < n; c++) this.steep[c] = mountain(x0 + (c % N) * cell, z0 + ((c / N) | 0) * cell);
+    // each way out of a cell is a little easier or harder than its slope says, so that streams do not follow the grid
+    this.ease = new Float32Array(n * 8); const bi = Math.round(x0 / cell), bj = Math.round(z0 / cell);
+    for (let c = 0; c < n; c++) for (let d = 0; d < 8; d++) this.ease[c * 8 + d] = 0.55 + 0.9 * hash(bi + c % N, bj + ((c / N) | 0), 190 + d);
+  }
+  setBase() {
+    const { N, cell, x0, z0, sink, base, kf } = this;
+    base.fill(-1e9);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = x0 + i * cell, z = z0 + j * cell;
+      kf[j * N + i] = Math.exp(0.9 * gnoise(x / 900, z / 900, 120) + 0.8 * gnoise(x / 310, z / 310, 121));
+    }
+    // the river's own cells are where the water leaves; its flood plain is held close above it
+    const x1 = x0 + N * cell, k0 = Math.floor((z0 - 2600) / RS), k1 = Math.ceil((z0 + N * cell + 2600) / RS);
+    for (let k = k0; k <= k1; k++) {
+      for (let t = x0 - 400; t < x1 + 400; t += Math.min(cell * 0.5, 16)) {
+        const [rx, rz] = riverAt(k, t), lev = baseLevel(t), i = Math.round((rx - x0) / cell), j = Math.round((rz - z0) / cell);
+        if (i >= 0 && j >= 0 && i < N && j < N) { sink[j * N + i] = 1; base[j * N + i] = lev; }
+        const pw = (105 + 60 * gnoise(t / 1500, k * 9.1, 107)), q = Math.ceil(pw / cell);
+        for (let b = -q; b <= q; b++) for (let a = -q; a <= q; a++) {
+          const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+          const d = Math.hypot(a, b) * cell; if (d > pw || d === 0) continue;
+          const c = jj * N + ii, v = -(lev + 0.7 + d * 0.008 + smooth(0.6, 1, d / pw) * 1.2);   // kept negative: the lowest wins
+          if (!sink[c] && (base[c] < -1e8 || this.tmp[c] < v || this.tmp[c] === 0)) { this.tmp[c] = v; base[c] = -v; }
+        }
+      }
+    }
+    this.tmp.fill(0);
+  }
+  clampBase() { const { h, base, sink } = this; for (let c = 0; c < h.length; c++) if (base[c] > -1e8) h[c] = sink[c] ? base[c] : clamp(h[c], base[c], base[c] + 0.25); }
+  // the steepest way down from a cell, or the cell itself where there is none
+  down(c) {
+    const { h, ease, near, cell } = this, a = h[c]; let best = 1e-9, r = c, w = 0;
+    for (let d = 0; d < 8; d++) { const q = c + near[d], v = (a - h[q]) * (d & 1 ? Math.SQRT1_2 : 1) / cell * ease[c * 8 + d]; if (v > best) { best = v; r = q; w = DL[d]; } }
+    this.rcv[c] = r; this.len[c] = w * cell || cell;
+  }
+  route() {                                               // every cell drains; the hollows alone are flooded until they spill
+    const { N, h, sink, rcv, order, cell, done } = this, n = h.length, near = this.near ||= DX.map((x, d) => x + DZ[d] * N), edge = this.edge ||= Uint8Array.from(h, (_, c) => { const i = c % N, j = (c / N) | 0; return sink[c] || !i || !j || i === N - 1 || j === N - 1 ? 1 : 0; });
+    let pits = []; for (let c = 0; c < n; c++) { if (edge[c]) { rcv[c] = c; continue; } this.down(c); if (rcv[c] === c) pits.push(c); }
+    pits.sort((a, b) => h[a] - h[b]); done.fill(0); const heap = this.heap, changed = [], pool = [], rim = [];
+    for (let turn = 0; pits.length && turn < 6; turn++) {
+      for (const p of pits) {
+        let low = false; for (let d = 0; d < 8; d++) if (h[p + near[d]] < h[p]) { low = true; break; } if (low) continue;
+        // the water rises from the bottom until a lower cell is met beyond the rim
+        heap.n = 0; pool.length = rim.length = 0; heap.push(h[p], p); done[p] = 1; rim.push(p); let level = h[p], out = -1;
+        while (heap.n) { const c = heap.pop(); if (h[c] > level) level = h[c]; if (edge[c]) { out = c; break; } let spill = false; for (let d = 0; d < 8; d++) { const q = c + near[d]; if (!done[q] && h[q] < level) { spill = true; break; } } if (spill) { out = c; break; } pool.push(c); for (let d = 0; d < 8; d++) { const q = c + near[d]; if (!done[q]) { done[q] = 1; rim.push(q); heap.push(h[q], q); } } }
+        for (const c of rim) done[c] = 0; if (out < 0) continue; for (const c of pool) done[c] = 2;
+        // and then falls gently to the place where it spills
+        if (h[out] < level) { h[out] = level; changed.push(out); } const Q = [out]; done[out] = 1; for (let q = 0; q < Q.length; q++) { const c = Q[q]; if (edge[c] && c !== out) continue; for (let d = 0; d < 8; d++) { const e = c + near[d]; if (e < 0 || e >= n || done[e] === 1 || edge[e] || (done[e] !== 2 && h[e] < level)) continue; const v = h[c] + 1e-3 * DL[d]; if (h[e] < v) { h[e] = v; done[e] = 1; Q.push(e); changed.push(e); } } } for (const c of Q) done[c] = 0; for (const c of pool) done[c] = 0;
+      }
+      pits = []; for (const c of changed) { if (!edge[c]) this.down(c); for (let d = 0; d < 8; d++) { const q = c + near[d]; if (q >= 0 && q < n && !edge[q]) this.down(q); } } for (const c of changed) for (let d = -1; d < 8; d++) { const q = d < 0 ? c : c + near[d]; if (q >= 0 && q < n && !edge[q] && rcv[q] === q) pits.push(q); } changed.length = 0;
+    }
+    const ca = cell * cell, A = this.area; A.fill(ca);
+    // an order of flow, and the area gathered along it
+    this.sortByHeight(); for (let i = n - 1; i >= 0; i--) { const c = order[i]; if (rcv[c] !== c) A[rcv[c]] += A[c]; }
+  }
+  route2() {                                              // the drainage once lakes lie in it: each is crossed to its outlet
+    const { h, rcv, area, lake, lakes } = this, keep = h.slice(), n = h.length; const was = this.sink.slice(); for (let c = 0; c < n; c++) if (lake[c] >= 0) h[c] = lakes[lake[c]].level + 1e-4 * Math.hypot(c % this.N - lakes[lake[c]].out % this.N, ((c / this.N) | 0) - ((lakes[lake[c]].out / this.N) | 0)); this.route(); this.sink = was;
+    for (let c = 0; c < n; c++) if (lake[c] >= 0) h[c] = keep[c];
+  }
+  sortByHeight() {                                        // a stack order from the outlets up
+    const { rcv, order, done } = this, n = rcv.length, first = this.first ||= new Int32Array(n), next = this.next ||= new Int32Array(n);
+    first.fill(-1); let m = 0;
+    for (let c = 0; c < n; c++) if (rcv[c] !== c) { next[c] = first[rcv[c]]; first[rcv[c]] = c; }
+    for (let c = 0; c < n; c++) if (rcv[c] === c) order[m++] = c;
+    for (let i = 0; i < m; i++) for (let d = first[order[i]]; d >= 0; d = next[d]) order[m++] = d;
+  }
+  step(dt, K, D) {
+    this.route(); const { N, h, rcv, len, order, area, kf, tmp, cell } = this;
+    for (let i = 0; i < h.length; i++) {
+      const c = order[i], r = rcv[c]; if (r === c) continue;
+      const f = K * kf[c] * dt * Math.pow(Math.max(area[c] - 2500, 0), 0.46) / len[c]; h[c] = (h[c] + f * h[r]) / (1 + f);
+    }
+    // soil creep, and slopes steeper than about 36 degrees slump; the rock of the mountains stands at up to 50
+    const sub = Math.ceil(D * dt / (cell * cell) / 0.06), k = D * dt / (cell * cell) / sub, most = 0.12 / k, steep = this.steep;
+    const lim = this.lim ||= steep.map(m => 1 / (cell * (0.72 + 0.45 * m)) ** 2);
+    for (let s = 0; s < sub; s++) {
+      tmp.set(h);
+      for (let j = 1; j < N - 1; j++) for (let c = j * N + 1, e = j * N + N - 1; c < e; c++) {
+        const a = tmp[c], l = lim[c], soft = 1 - 0.6 * steep[c], g0 = tmp[c + 1] - a, g1 = tmp[c - 1] - a, g2 = tmp[c + N] - a, g3 = tmp[c - N] - a, s0 = g0 * g0 * l, s1 = g1 * g1 * l, s2 = g2 * g2 * l, s3 = g3 * g3 * l;
+        const w0 = soft + 3 * s0 * s0, w1 = soft + 3 * s1 * s1, w2 = soft + 3 * s2 * s2, w3 = soft + 3 * s3 * s3;
+        h[c] = a + k * (g0 * (w0 < most ? w0 : most) + g1 * (w1 < most ? w1 : most) + g2 * (w2 < most ? w2 : most) + g3 * (w3 < most ? w3 : most));
+      }
+    }
+    this.clampBase();
+  }
+  finer() {                                               // the same window at half the cell
+    const s = new Sim(this.N * 2, this.cell / 2, this.x0, this.z0), N = this.N, M = s.N, o = this.h;
+    for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+      const u = Math.min(i / 2, N - 1.001), v = Math.min(j / 2, N - 1.001), a = u | 0, b = v | 0, fu = u - a, fv = v - b, c = b * N + a;
+      const x = s.x0 + i * s.cell, z = s.z0 + j * s.cell;
+      s.h[j * M + i] = (o[c] * (1 - fu) + o[c + 1] * fu) * (1 - fv) + (o[c + N] * (1 - fu) + o[c + N + 1] * fu) * fv + s.cell * 0.03 * gnoise(x / s.cell / 2.1, z / s.cell / 2.1, 130);
+    }
+    s.clampBase(); return s;
+  }
+}
+
+/* ---------- a tile ---------- */
+export const STREAM_A = 48000, RILL_A = 9000;             // square metres drained by the smallest stream and the smallest gully
+export const halfWidth = A => A < STREAM_A ? 0.22 + 0.2 * (A / STREAM_A) : 0.42 + 0.00118 * Math.sqrt(A - STREAM_A);
+
+export function makeTile(tx, tz) {
+  const x0 = tx * TILE - APRON, z0 = tz * TILE - APRON;
+  let s = new Sim(WINDOW / 64, 64, x0, z0);
+  for (let j = 0; j < s.N; j++) for (let i = 0; i < s.N; i++) {
+    const x = x0 + i * 64, z = z0 + j * 64;
+    const k = Math.round((z - 0) / RS); let d = 1e9; for (let q = k - 1; q <= k + 1; q++) d = Math.min(d, Math.abs(z - valleyZ(q, x)));
+    const m = mountain(x, z), up = upland(x, z), ridge = 1 - Math.abs(gnoise(x / 1500, z / 1500, 141)) * 2.2;
+    // a range rises all the way from the rivers on either side to a crest between them, so that no hollow is left in it
+    const range = 620 * m * Math.pow(smooth(-500, 2750, d), 1.5) * (0.78 + 0.3 * ridge + 0.34 * fbm(x / 1100, z / 1100, 142, 4));
+    s.h[j * s.N + i] = range + baseLevel(x) + 3 + up * (smooth(60, 1350, d) * (1 + 0.5 * fbm(x / 900, z / 900, 140, 4)) + 0.3 * smooth(60, 500, d) * fbm(x / 420, z / 420, 145, 3)) + 5 * smooth(60, 300, d);
+  }
+  s.clampBase();
+  for (let i = 0; i < 36; i++) s.step(1, 0.08, 230);
+  s = s.finer(); for (let i = 0; i < 14; i++) s.step(1, 0.08, 170);
+  s = s.finer(); for (let i = 0; i < 9; i++) s.step(1, 0.075, 70);
+  s.route(); s.lake = new Int16Array(s.N * s.N).fill(-1); s.lakes = []; makeLakes(s, tx, tz); if (s.lakes.length) s.route2();
+  return finish(s, tx, tz);
+}
+
+/* ---------- lakes ----------
+   A lake lies where a bar of rock or moraine crosses the valley of a stream. The bar is raised at a point of the stream,
+   the ground behind it is flooded to the height of the bar, so that the shore follows the contours, and the stream
+   leaves over the bar. A lake lies wholly inside its tile, clear of the strip that neighbouring tiles share. */
+function makeLakes(s, tx, tz) {
+  const { N, h, area, first, next, sink, lake, lakes, steep, rcv } = s, lo = APRON / CELL + 22, hi = (APRON + TILE) / CELL - 22, inside = c => { const i = c % N, j = (c / N) | 0; return i >= lo && j >= lo && i < hi && j < hi; };
+  const want = 2 + Math.floor(3 * hash(tx, tz, 400)), sites = [];
+  const flood = (c, level, most) => { const L = [c]; for (let q = 0; q < L.length; q++) { if (!inside(L[q]) || sink[L[q]] || lake[L[q]] >= 0) return null; for (let d = first[L[q]]; d >= 0; d = next[d]) if (h[d] < level) L.push(d); if (L.length > most) return null; } return L; };
+  for (let j = lo; j < hi; j += 1) for (let i = lo; i < hi; i += 1) {
+    const c = j * N + i, m = steep[c]; if (area[c] < (m > 0.3 ? 9e4 : 2.2e5) || area[c] > 9e6 || sink[c] || hash(i + tx * 256, j + tz * 256, 401) > 0.12) continue;
+    for (const H of m > 0.3 ? [7, 13, 22, 32] : [4, 7, 11]) {
+      const level = h[c] + H, L = flood(c, level, 5200); if (!L) break; if (L.length < 70) continue;
+      let bar = 0, gap = 0, rim = 0; const set = new Set(L); for (const a of L) for (let d = 0; d < 8; d++) { const b = a + DX[d] + DZ[d] * N; if (set.has(b)) continue; rim++; if (h[b] < level) { bar += level - h[b]; gap++; } } if (gap > 16 + rim * 0.11) continue;
+      sites.push({ c, level, n: L.length, H, score: Math.pow(L.length, 0.9) / (40 + bar * 0.3) * (0.6 + 0.8 * hash(i, j, 402)) });
+    }
+  }
+  sites.sort((a, b) => b.score - a.score); const apart = [];
+  for (const t of sites) {
+    if (lakes.length >= want) break; const ci = t.c % N, cj = (t.c / N) | 0; if (apart.some(([i, j, r]) => Math.hypot(i - ci, j - cj) < r + 40)) continue; const L = flood(t.c, t.level, 5200); if (!L) continue;
+    const id = lakes.length, set = new Set(L), level = t.level; if (L.some(a => { for (let d = 0; d < 8; d++) if (lake[a + 3 * (DX[d] + DZ[d] * N)] >= 0) return true; return false; })) continue;
+    // the bar: whatever would let the water out is raised, and slopes away on the far side
+    let edge = []; const seen = new Set(L); for (const a of L) for (let d = 0; d < 8; d++) { const b = a + DX[d] + DZ[d] * N; if (!seen.has(b) && h[b] < level + 1.6) { seen.add(b); edge.push(b); } }
+    for (let k = 0, top = level + 1.6; edge.length && k < 40; k++) { const out = []; for (const b of edge) { if (h[b] >= top || sink[b]) continue; h[b] = top + Math.min(1, k) * 1.1 * gnoise((s.x0 + (b % N) * CELL) / 60, (s.z0 + ((b / N) | 0) * CELL) / 60, 403); for (let d = 0; d < 8; d++) { const e = b + DX[d] + DZ[d] * N; if (!seen.has(e)) { seen.add(e); out.push(e); } } } edge = out; top -= k < 2 ? 0.15 : CELL * 0.36; }
+    for (const a of L) { lake[a] = id; h[a] = Math.min(h[a], level - 0.5); } lakes.push({ level, out: t.c, n: L.length }); const R = Math.max(...L.map(a => Math.hypot(a % N - ci, ((a / N) | 0) - cj))); apart.push([ci, cj, R]);
+    // the way out, cut through the bar down the stream's own course
+    for (let a = rcv[t.c], lv = level - 0.15, k = 0; k < 60 && rcv[a] !== a && h[a] > lv - CELL * 0.3; a = rcv[a], k++) { if (lake[a] >= 0) break; lv -= k < 2 ? 0.12 : CELL * 0.1; if (h[a] > lv) h[a] = lv; }
+  }
+}
+
+// uniform cubic B-spline over a square grid, with its slope
+export function spline(g, N, u, v, out) {
+  const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const a2 = a * a, a3 = a2 * a, b2 = b * b, b3 = b2 * b;
+  const w0 = (1 - 3 * a + 3 * a2 - a3) / 6, w1 = (4 - 6 * a2 + 3 * a3) / 6, w2 = (1 + 3 * a + 3 * a2 - 3 * a3) / 6, w3 = a3 / 6;
+  const y0 = (1 - 3 * b + 3 * b2 - b3) / 6, y1 = (4 - 6 * b2 + 3 * b3) / 6, y2 = (1 + 3 * b + 3 * b2 - 3 * b3) / 6, y3 = b3 / 6;
+  let c = (j - 1) * N + i - 1;
+  const r0 = w0 * g[c] + w1 * g[c + 1] + w2 * g[c + 2] + w3 * g[c + 3]; const d0 = c; c += N;
+  const r1 = w0 * g[c] + w1 * g[c + 1] + w2 * g[c + 2] + w3 * g[c + 3]; const d1 = c; c += N;
+  const r2 = w0 * g[c] + w1 * g[c + 1] + w2 * g[c + 2] + w3 * g[c + 3]; const d2 = c; c += N;
+  const r3 = w0 * g[c] + w1 * g[c + 1] + w2 * g[c + 2] + w3 * g[c + 3]; const d3 = c;
+  if (out) {
+    const q0 = -(1 - 2 * a + a2) / 2, q1 = (3 * a2 - 4 * a) / 2, q2 = (1 + 2 * a - 3 * a2) / 2, q3 = a2 / 2;
+    const p0 = -(1 - 2 * b + b2) / 2, p1 = (3 * b2 - 4 * b) / 2, p2 = (1 + 2 * b - 3 * b2) / 2, p3 = b2 / 2;
+    const row = d => q0 * g[d] + q1 * g[d + 1] + q2 * g[d + 2] + q3 * g[d + 3];
+    out[0] = y0 * row(d0) + y1 * row(d1) + y2 * row(d2) + y3 * row(d3); out[1] = p0 * r0 + p1 * r1 + p2 * r2 + p3 * r3;
+  }
+  return y0 * r0 + y1 * r1 + y2 * r2 + y3 * r3;
+}
+
+// SEG numbers to a piece of a stream or river: ax, az, level, half width, bx, bz, level, half width, bend, area
+export const SEG = 10, PSEG = 6;                          // a piece of path: ax, az, bx, bz, half width, wear
+
+function finish(s, tx, tz) {
+  const { N, h, rcv, area, sink, x0, z0, order, lake, lakes } = s, n = N * N, LV = c => lakes[lake[c]].level;
+  tabulate(tx * TILE - MARGIN * CELL, tz * TILE - MARGIN * CELL, GN);
+  const X = new Float64Array(n), Z = new Float64Array(n), live = new Uint8Array(n), main = new Int32Array(n).fill(-1), cells = [];
+  for (let c = 0; c < n; c++) {
+    const i = c % N, j = (c / N) | 0; X[c] = x0 + i * CELL + (hash(tx * 0 + Math.round(x0 / CELL) + i, Math.round(z0 / CELL) + j, 150) - 0.5) * 9; Z[c] = z0 + j * CELL + (hash(Math.round(x0 / CELL) + i, Math.round(z0 / CELL) + j, 151) - 0.5) * 9;
+    if (area[c] >= RILL_A && !sink[c] && lake[c] < 0 && i > 2 && j > 2 && i < N - 3 && j < N - 3) live[c] = 1;
+  }
+  for (let q = 0; q < n; q++) { const c = order[q]; if (live[c]) { cells.push(c); const r = rcv[c]; if (main[r] < 0 || area[c] > area[main[r]]) main[r] = c; } }
+  // a stream that leaves a lake starts in it at its full width
+  const leaves = new Uint8Array(n); for (let c = 0; c < n; c++) { const r = rcv[c]; if (lake[c] >= 0 && live[r] && !leaves[r]) { leaves[r] = 1; main[r] = c; } }
+  // the courses are eased round their corners; the same rule everywhere, so that tiles agree
+  const NX = X.slice(), NZ = Z.slice();
+  for (let it = 0; it < 4; it++) {
+    for (const c of cells) { const r = rcv[c], d = main[c]; if (d < 0) continue; NX[c] = (X[d] + 2 * X[c] + X[r]) / 4; NZ[c] = (Z[d] + 2 * Z[c] + Z[r]) / 4; }
+    X.set(NX); Z.set(NZ);
+  }
+  // the water's level: a little below the ground, and never rising on its way down
+  const L = new Float32Array(n); for (let c = 0; c < n; c++) if (lake[c] >= 0) L[c] = LV(c);
+  for (const c of cells) L[c] = spline(h, N, clamp((X[c] - x0) / CELL, 2, N - 4), clamp((Z[c] - z0) / CELL, 2, N - 4)) - (area[c] < STREAM_A ? 0.12 : 0.3 + 0.18 * Math.min(3, halfWidth(area[c])));
+  for (let q = n - 1; q >= 0; q--) { const c = order[q]; if (!live[c]) continue; const r = rcv[c]; if (leaves[c]) { L[c] = LV(main[c]) - 0.03; if (live[r]) L[r] = Math.min(L[r], L[c] - 0.06); } if (live[r] && L[r] > L[c] - 0.02) L[r] = L[c] - 0.02; }
+  for (let q = 0; q < n; q++) { const c = order[q]; if (!live[c]) continue; const r = rcv[c], f = sink[r] ? h[r] : live[r] || lake[r] >= 0 ? L[r] : -1e9; if (sink[r]) L[r] = h[r]; if (L[c] < f + 0.02) L[c] = f + 0.02; }
+
+  const inTile = (x, z) => x >= tx * TILE && x < (tx + 1) * TILE && z >= tz * TILE && z < (tz + 1) * TILE;
+  const segs = [], springs = [], world = new Map(); const P = [0, 0], put = (a, b) => { const k = a + ',' + b; let w = world.get(k); if (!w) world.set(k, w = unbend(a, b)); return w; };
+  const flatness = (x, z) => { spline(h, N, clamp((x - x0) / CELL, 2, N - 4), clamp((z - z0) / CELL, 2, N - 4), P); return 1 / (1 + 14 * Math.hypot(P[0], P[1]) / CELL); };
+  const warp = (x, z) => { const f = 6.5 * flatness(x, z) + 0.8; return [x + f * gnoise(x / 23, z / 23, 160) + 0.35 * f * gnoise(x / 8, z / 8, 161), z + f * gnoise(x / 23, z / 23, 162) + 0.35 * f * gnoise(x / 8, z / 8, 163)]; };
+  const grade = (x, z) => { bend(x, z); spline(h, N, clamp((BEND[0] - x0) / CELL, 2, N - 4), clamp((BEND[1] - z0) / CELL, 2, N - 4), P); return Math.hypot(P[0], P[1]) / CELL; };
+  // a steep stream goes down by steps: it runs nearly level over a ledge of rock and then falls to the pool below
+  // most of these are low; here and there the rock is harder, and one high fall takes the place of several
+  const step = (l, n, H, w) => { const v = (l + n) / H, f = Math.floor(v); return (f + 0.12 * (v - f) + 0.88 * smooth(1 - w / H, 1, v - f)) * H - n; };
+  const steps = (x, z, l, k) => { k *= smooth(-0.12, 0.12, gnoise(x / 190, z / 190, 165)); if (k <= 0) return l; const n = 1.3 * gnoise(x / 70, z / 70, 164), t = smooth(0.16, 0.3, gnoise(x / 420, z / 420, 166)); return lerp(l, t < 0.01 ? step(l, n, 3.1, 0.56) : t > 0.99 ? step(l, n, 8.4, 0.75) : lerp(step(l, n, 3.1, 0.56), step(l, n, 8.4, 0.75), t), k); };
+  const curve = (ax, az, al, aw, mx, mz, bx, bz, bl, bw, A, K) => {
+    let px, pz, pl, pw; const run = Math.hypot(mx - ax, mz - az) + Math.hypot(bx - mx, bz - mz), drop = (al - bl) / (run + 1e-6), fall = A >= STREAM_A ? 1 : 0; if (fall && drop > 0.16) K = Math.max(K, Math.ceil(run / 0.85));
+    for (let i = 0; i <= K; i++) {
+      const t = i / K, u = 1 - t; let x = u * u * ax + 2 * u * t * mx + t * t * bx, z = u * u * az + 2 * u * t * mz + t * t * bz;
+      const w = unbend(...warp(x, z)), l0 = lerp(al, bl, t), l = fall ? steps(w[0], w[1], l0, smooth(0.2, 0.36, grade(w[0], w[1]))) : l0, hw = lerp(aw, bw, t);
+      if (i && inTile((px + w[0]) / 2, (pz + w[1]) / 2)) segs.push(px, pz, pl, pw, w[0], w[1], l, hw, 0, A);
+      px = w[0]; pz = w[1]; pl = i && l > pl ? pl : l; pw = hw;
+    }
+  };
+  for (const c of cells) {
+    const r = rcv[c], d = main[c], hc = halfWidth(area[c]), hr = sink[r] ? hc * 1.15 : halfWidth(area[r]);
+    const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = segs.length;
+    let bx = (X[c] + X[r]) / 2, bz = (Z[c] + Z[r]) / 2, bl = (L[c] + L[r]) / 2, bw = (hc + hr) / 2;
+    if (sink[r] || !live[r]) { bx = X[r]; bz = Z[r]; bl = L[r] || L[c]; }
+    if (d < 0) curve(X[c], Z[c], L[c], source ? 0.05 : hc * 0.4, (X[c] + bx) / 2, (Z[c] + bz) / 2, bx, bz, bl, hc, area[c], 3);
+    else curve((X[c] + X[d]) / 2, (Z[c] + Z[d]) / 2, (L[c] + L[d]) / 2, source ? 0.05 : (hc + halfWidth(area[d])) / 2, X[c], Z[c], bx, bz, bl, bw, area[c], source ? 7 : 4);
+    // a stream rises as a trickle; the place is kept, so that rocks and plants can be set about it
+    if (source && segs.length > n0) { const l = Math.hypot(segs[n0 + 4] - segs[n0], segs[n0 + 5] - segs[n0 + 1]) + 1e-6; if (segs[n0 + 3] < 0.2) springs.push(segs[n0], segs[n0 + 1], segs[n0 + 2], (segs[n0 + 4] - segs[n0]) / l, (segs[n0 + 5] - segs[n0 + 1]) / l); }
+    if (live[r] && main[r] !== c) {                       // a tributary runs on from the middle of its last cell into the main stream's curve
+      const rr = rcv[r], m = main[r], jx = (X[m] + 6 * X[r] + X[rr]) / 8, jz = (Z[m] + 6 * Z[r] + Z[rr]) / 8;
+      curve(bx, bz, bl, hc, (bx + jx) / 2, (bz + jz) / 2, jx, jz, L[r], hc, area[c], 2);
+    }
+  }
+  // the large rivers
+  const k0 = Math.floor((tz * TILE - 2600) / RS), k1 = Math.ceil(((tz + 1) * TILE + 2600) / RS), T0 = Math.floor((tx * TILE - 400) / 7) * 7;
+  for (let k = k0; k <= k1; k++) for (let t = T0; t < (tx + 1) * TILE + 400; t += 7) {
+    const a = put(...riverAt(k, t)), b = put(...riverAt(k, t + 7)); if (!inTile((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) continue;
+    const p = put(...riverAt(k, t - 14)), q = put(...riverAt(k, t + 21)), ux = a[0] - p[0], uz = a[1] - p[1], vx = q[0] - b[0], vz = q[1] - b[1];
+    const bend = clamp((ux * vz - uz * vx) / (Math.hypot(ux, uz) * Math.hypot(vx, vz) + 1e-6) * 1.9, -1, 1);
+    segs.push(a[0], a[1], baseLevel(t), riverHalfWidth(k, t), b[0], b[1], baseLevel(t + 7), riverHalfWidth(k, t + 7), bend, 9e7);
+  }
+
+  const G = new Float32Array(GN * GN), W = new Float32Array(GN * GN), o = APRON / CELL - MARGIN;
+  // wetness: the area drained against the slope
+  const wetAt = c => { const gx = (h[c + 1] - h[c - 1]) / 32, gz = (h[c + N] - h[c - N]) / 32; return clamp((Math.log(area[c] / CELL / (Math.hypot(gx, gz) + 0.02)) - 4.5) / 8, 0, 1); };
+  // the lakes: the level of the water at the points in and about each, and how near a point is to it, 1 in the water to 0 at five cells
+  const K = lakes.length ? new Float32Array(GN * GN).fill(-1e9) : null, E = K && new Float32Array(GN * GN);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    const g = j * GN + i, u = (TAB.x + i * CELL + TAB.v[g * 2] - x0) / CELL, v = (TAB.z + j * CELL + TAB.v[g * 2 + 1] - z0) / CELL, a = Math.floor(u), b = Math.floor(v), p = u - a, q = v - b, c = b * N + a;
+    G[g] = spline(h, N, u, v); W[g] = (wetAt(c) * (1 - p) + wetAt(c + 1) * p) * (1 - q) + (wetAt(c + N) * (1 - p) + wetAt(c + N + 1) * p) * q;
+    if (K) { let best = 5; for (let m = -5; m <= 5; m++) for (let l = -5; l <= 5; l++) { const e = c + l + m * N; if (lake[e] < 0) continue; const d = Math.max(0, Math.hypot(l - p, m - q) - 0.6); if (d < best) { best = d; K[g] = LV(e); } } E[g] = 1 - best / 5; }
+  }
+  return { tx, tz, lakes: K, shore: E, h: G, wet: W, segs: new Float64Array(segs), springs: new Float64Array(springs), paths: new Float64Array(makePaths(s, tx, tz, live)) };
+}
+
+/* ---------- paths ----------
+   Paths join points scattered about 560 m apart. Each takes the easiest way between its ends over the tile's ground:
+   it goes round steep slopes, crosses a stream where it is small and does not cross a large river. */
+const PS = 560;
+export function pathNode(i, j) { return [(i + 0.5 + (hash(i, j, 170) - 0.5) * 0.74) * PS, (j + 0.5 + (hash(i, j, 171) - 0.5) * 0.74) * PS]; }
+function makePaths(s, tx, tz, live) {
+  const { N, h, x0, z0, area, sink } = s, out = [], n = N * N, cost = new Float32Array(n).fill(1e9), from = new Int32Array(n), seen = new Uint8Array(n), heap = new Heap(n * 4), touched = [];
+  const i0 = Math.floor(tx * TILE / PS) - 1, i1 = Math.ceil((tx + 1) * TILE / PS), j0 = Math.floor(tz * TILE / PS) - 1, j1 = Math.ceil((tz + 1) * TILE / PS);
+  const cellOf = p => Math.round((p[1] - z0) / CELL) * N + Math.round((p[0] - x0) / CELL);
+  const wetAt = c => { if (sink[c] || s.lake[c] >= 0) return 3; for (let d = 0; d < 8; d++) { const b = c + DX[d] + DZ[d] * N; if (sink[b] || s.lake[b] >= 0) return 3; } return 0; };
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let e = 0; e < 3; e++) {
+    if (hash(i, j, 172 + e) > (e === 2 ? 0.24 : 0.74)) continue;
+    const a = pathNode(i, j), b = pathNode(i + (e !== 1), j + (e !== 0)), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    if (mx < tx * TILE || mx >= (tx + 1) * TILE || mz < tz * TILE || mz >= (tz + 1) * TILE) continue;
+    const A = cellOf(bend(...a)), B = cellOf(bend(...b)); if (wetAt(A) || wetAt(B)) continue;
+    const bi = B % N, bj = (B / N) | 0; for (const c of touched) { cost[c] = 1e9; seen[c] = 0; } touched.length = 0; heap.n = 0;
+    cost[A] = 0; heap.push(0, A); touched.push(A); let found = false, guard = 0;
+    while (heap.n && guard++ < 14000) {
+      const c = heap.pop(); if (seen[c]) continue; seen[c] = 1; if (c === B) { found = true; break; }
+      const ci = c % N, cj = (c / N) | 0; if (ci < 3 || cj < 3 || ci > N - 4 || cj > N - 4) continue;
+      for (let d = 0; d < 8; d++) {
+        const q = c + DX[d] + DZ[d] * N; if (seen[q] || wetAt(q)) continue;
+        const sl = Math.abs(h[q] - h[c]) / (DL[d] * CELL); let w = DL[d] * (1 + 34 * sl * sl + 130 * Math.max(0, sl - 0.2) * sl);
+        const cross = Math.abs(h[q + 1] - h[q - 1]) + Math.abs(h[q + N] - h[q - N]); w *= 1 + cross / CELL * 0.5;
+        if (live[q] && area[q] > STREAM_A) w += 5 + 9 * Math.min(2, area[q] / 2e6); else if (live[q]) w += 0.8;
+        w *= 1 + 0.7 * gnoise(q % N / 5 + x0 / 80, ((q / N) | 0) / 5 + z0 / 80, 175);
+        const v = cost[c] + w; if (v < cost[q]) { if (cost[q] > 1e8) touched.push(q); cost[q] = v; from[q] = c; heap.push(v + 0.75 * Math.hypot(q % N - bi, ((q / N) | 0) - bj), q); }
+      }
+    }
+    if (!found || cost[B] > 190) continue;
+    let pts = []; for (let c = B; c !== A; c = from[c]) pts.push(unbend(x0 + (c % N) * CELL, z0 + ((c / N) | 0) * CELL)); pts.push(a); pts[0] = b; pts.reverse();
+    for (let it = 0; it < 5; it++) pts = pts.map((p, q) => q && q < pts.length - 1 ? [(pts[q - 1][0] + 2 * p[0] + pts[q + 1][0]) / 4, (pts[q - 1][1] + 2 * p[1] + pts[q + 1][1]) / 4] : p);
+    for (let it = 0; it < 2; it++) { const r = [pts[0]]; for (let q = 0; q < pts.length - 1; q++) { const p = pts[q], w = pts[q + 1]; r.push([p[0] * 0.75 + w[0] * 0.25, p[1] * 0.75 + w[1] * 0.25], [p[0] * 0.25 + w[0] * 0.75, p[1] * 0.25 + w[1] * 0.75]); } r.push(pts[pts.length - 1]); pts = r; }
+    pts = pts.map(([x, z]) => [x + 2.6 * gnoise(x / 17, z / 17, 176), z + 2.6 * gnoise(x / 17, z / 17, 177)]);
+    const hw = 0.34 + 0.3 * hash(i, j, 178 + e), wear = 0.55 + 0.45 * hash(i, j, 181 + e);
+    for (let q = 1; q < pts.length; q++) out.push(pts[q - 1][0], pts[q - 1][1], pts[q][0], pts[q][1], hw, wear);
+  }
+  return out;
+}

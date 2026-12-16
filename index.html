@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Roam</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23a9bfcb'/%3E%3Cpath d='M0 22q9-9 17-3t15-4v17H0z' fill='%23506b34'/%3E%3C/svg%3E">
+<style>
+:root{--plaster:#eef0e6;--plaster-dim:#b9c0ac;--verdigris:#c9b25a;--accent:#8f7c33;--accent-deep:#6f5f22;--font-body:'Gill Sans','Gill Sans Nova',Optima,Candara,'Segoe UI',system-ui,sans-serif;--font-display:'Hoefler Text','Iowan Old Style',Palatino,Georgia,serif;--ink:#eef0e6;--dim:#b9c0ac;--panel:rgba(30,38,28,.88);--line:rgba(226,232,212,.18);--on:#c9b25a;color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:#8d9c9f;color:var(--ink);font:16px/1.4 'Gill Sans','Gill Sans Nova',Optima,Candara,'Segoe UI',system-ui,sans-serif}
+[hidden]{display:none!important}
+.gothere{position:fixed;inset:0;z-index:1002;background:#0c100b;overflow:hidden}.gothere img{position:absolute;display:block;box-sizing:border-box;border:6px solid #f4efe6;box-shadow:0 6px 26px rgba(0,0,0,.55)}.gothere b{position:absolute;left:50%;transform:translateX(-50%);width:min(320px,60vw);height:3px;border-radius:2px;overflow:hidden;background:rgba(238,240,230,.18)}.gothere i{display:block;height:100%;width:0;background:#eef0e6;transition:width .3s}
+#share{position:fixed;z-index:6;top:50%;left:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));max-height:calc(100% - 32px);overflow:auto;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:18px 22px 16px;backdrop-filter:blur(10px);line-height:1.45}#share h2{margin:0 0 12px}#share canvas{position:static;display:block;margin:0 auto 12px;width:min(280px,100%);height:auto;aspect-ratio:1;image-rendering:pixelated;border-radius:2px}#share p{margin:0 0 8px;font-size:.78rem;line-height:1.35;color:var(--dim);word-break:break-all;user-select:all;max-height:5.4em;overflow:auto}#share .foot{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+h1,h2{font-family:'Hoefler Text','Iowan Old Style',Palatino,'Book Antiqua',Georgia,serif;font-weight:400;margin:0}
+@font-face{font-family:Marcellus;src:url(assets/fonts/marcellus.woff2) format('woff2');font-display:swap}
+#load{position:fixed;inset:0;z-index:5;--plaster:#f5e9d7;--font-display:Marcellus,'Trajan Pro',Georgia,serif;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(18,40,70,.32) 100%),#1d5189;transition:opacity 1.4s}
+#load div{position:absolute;left:50%;bottom:40%;transform:translateX(-50%);z-index:20;display:flex;flex-direction:column;align-items:center;gap:10px; padding:16px 22px;border-radius:10px;background:rgba(20,24,30,0.72);font-family:var(--font-display);font-size:1.1rem;color:var(--plaster)}
+#load b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--plaster)}
+#note{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);padding:7px 16px;background:var(--panel);border-radius:3px;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+#note.on{opacity:1}
+#panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(880px,calc(100vw - 32px));max-height:calc(100% - 32px);box-sizing:border-box;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 26px 24px;backdrop-filter:blur(10px);display:grid;grid-template-columns:1fr 1fr;gap:6px 40px;align-content:start}
+#panel[hidden]{display:none}#panel header{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}#panel h1{font-size:1.7rem;letter-spacing:.04em}#panel h2{font-size:1.1rem;margin:12px 0 6px;color:var(--on)}
+.row{display:grid;grid-template-columns:112px 1fr 66px;gap:10px;align-items:center;min-height:32px}.row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}.row>:nth-child(2):last-child{grid-column:2/4}
+input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input[type=text]{font:inherit;color:inherit;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:3px;padding:4px 10px;min-height:30px;box-sizing:border-box}select,input[type=text]{width:100%}option{color:#222;background:#fff}button{cursor:pointer}button:hover{background:rgba(255,255,255,.15)}button[aria-pressed=true]{border-color:var(--on);color:var(--on)}:focus-visible{outline:2px solid var(--on);outline-offset:1px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:3px 16px;margin:0}dt{color:var(--on);white-space:nowrap}dd{margin:0}.about{font-size:.88rem;color:var(--dim);margin:4px 0 0}.about a{color:inherit}
+#perf{position:fixed;top:12px;left:12px;background:var(--panel);padding:8px 12px;border-radius:3px;font-variant-numeric:tabular-nums;font-size:.85rem;white-space:pre}#perf[hidden]{display:none}
+#compass{position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(560px,70vw);height:34px;pointer-events:none}#compass[hidden]{display:none}
+#menu{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;width:44px;height:44px;padding:0;background:var(--panel);display:none}#stick{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border:2px solid rgba(255,255,255,.35);border-radius:50%;display:none;pointer-events:none}#stick i{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.4)}
+@media(pointer:coarse){#menu{display:block}}@media(max-width:680px){#panel{grid-template-columns:1fr;padding:16px}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="The countryside"></canvas>
+<canvas id="compass" hidden></canvas>
+<div id="perf" hidden></div><div id="note" role="status"></div><div id="stick"><i></i></div><button id="menu" aria-label="Settings">☰</button>
+<div id="panel" hidden role="dialog" aria-label="Settings">
+<header><h1>Roam</h1><button id="close">Close</button></header>
+<section>
+<h2>Weather and time</h2>
+<div class="row"><label for="time">Time</label><input id="time" type="range" min="0" max="24" step="0.05"><output id="timeV"></output></div>
+<div class="row"><label for="day">Length of a day</label><select id="day"><option value="12">12 minutes</option><option value="24">24 minutes</option><option value="60">1 hour</option><option value="1440">24 hours</option></select></div>
+<div class="row"><label for="wx">Weather</label><select id="wx"><option value="">Changes by itself</option></select></div>
+<div class="btns"><button id="pause">Pause time</button><button id="night">Night</button></div>
+<h2>World</h2>
+<div class="row"><label for="seed">Seed</label><input id="seed" type="text" maxlength="32" spellcheck="false" autocomplete="off"></div>
+<div class="btns"><button id="go">Open this world</button><button id="random">Random world</button><button id="home">Return to start</button><button id="fly">Fly</button></div>
+<h2>Photographs</h2>
+<div class="btns"><button id="camera">Camera</button><button id="snap">Take a picture</button><button id="gallery">Gallery and Art Studio</button><button id="share_">Share this scene</button></div>
+<h2>Picture and sound</h2>
+<div class="row"><label for="scale">Resolution</label><input id="scale" type="range" min="0.5" max="2" step="0.05"><output id="scaleV"></output></div>
+<div class="row"><label for="detail">Ground detail</label><input id="detail" type="range" min="0.6" max="1.5" step="0.1"><output id="detailV"></output></div>
+<div class="row"><label for="fov">Field of view</label><input id="fov" type="range" min="45" max="100" step="1"><output id="fovV"></output></div>
+<div class="row"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step="0.05"><output id="volV"></output></div>
+</section>
+<section>
+<h2>Controls</h2>
+<dl><dt>W A S D</dt><dd>Walk</dd><dt>Mouse</dt><dd>Look</dd><dt>Shift</dt><dd>Run</dd><dt>Space</dt><dd>Jump, or rise in flight</dd><dt>Z</dt><dd>Crouch, or descend in flight</dd><dt>9</dt><dd>Fly or land</dd><dt>1</dt><dd>Return to start</dd><dt>T, Shift T</dt><dd>Time forwards or backwards</dd><dt>K, Shift K</dt><dd>Next or previous weather</dd><dt>N</dt><dd>Night or day</dd><dt>P</dt><dd>Pause time</dd><dt>V</dt><dd>Telescope</dd><dt>Tab</dt><dd>Compass</dd><dt>C</dt><dd>Raise or lower the camera</dd><dt>G</dt><dd>Gallery and Art Studio</dd><dt>Enter</dt><dd>Take a picture</dd><dt>Shift Enter</dt><dd>Copy a picture to the clipboard</dd><dt>L</dt><dd>Share this scene</dd><dt>F</dt><dd>Full screen</dd><dt>M</dt><dd>Sound</dd><dt>O</dt><dd>Performance</dd><dt>H</dt><dd>This panel</dd></dl>
+<h2>About</h2>
+<p class="about">The water's surface texture and optics are adapted from <a href="https://patch.gg/rehan/sierra-water">Sierra Water</a> by Rehan. The clouds are shaped and lit after <a href="https://github.com/lovisdotio/cloud-lab">Cloud Lab</a> by Lovis Odin, and the grass moves after <a href="https://github.com/SuddleMercury/horizon-grass">Horizon Grass</a> by SuddleMercury. Drawing is done with <a href="https://threejs.org">three.js</a>. All four are under the MIT licence. The sounds were made with <a href="https://elevenlabs.io">ElevenLabs</a>.</p>
+</section>
+</div>
+<aside id="share" hidden role="dialog" aria-label="Share this scene"><h2>Share this scene</h2><canvas data-s="qr" width="1" height="1" aria-label="QR code"></canvas><p data-s="url"></p><div class="foot"><button data-s="copyqr">Copy QR code</button><button data-s="copy">Copy link</button><button data-s="close">Close</button></div></aside>
+<div id="load"><div><span id="loadText">Building the world: 0%</span><b><i id="bar"></i></b></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
