@@ -38,7 +38,7 @@ const KIND = {
   lark: { s: 0.34, a: [0.17, 0.12, 0.07], b: [0.42, 0.36, 0.27], m: 0, f: 0.1, w: 0.95, beat: 12, v: 4 }, pigeon: { s: 0.76, a: [0.15, 0.17, 0.2], b: [0.2, 0.14, 0.15], m: 2, f: 0, w: 0.9, beat: 6, v: 16 }, finch: { s: 0.27, a: [0.16, 0.11, 0.075], b: [0.32, 0.16, 0.11], m: 2, f: 0.3, w: 0.85, beat: 15, v: 7.5 }, blackbird: { s: 0.4, a: [0.012, 0.011, 0.01], b: [0.015, 0.013, 0.01], m: 0, f: 0, w: 0.95, beat: 9, v: 8 }, tit: { s: 0.2, a: [0.1, 0.17, 0.2], b: [0.5, 0.45, 0.08], m: 0, f: 0.1, w: 0.95, beat: 17, v: 6 },
   starling: { s: 0.38, a: [0.018, 0.02, 0.022], b: [0.02, 0.02, 0.022], m: 0, f: 0, w: 0.75, beat: 9, v: 15 }, curlew: { s: 0.9, a: [0.18, 0.135, 0.085], b: [0.45, 0.4, 0.32], m: 0, f: 0, w: 0.78, beat: 4.5, v: 11 }, lapwing: { s: 0.8, a: [0.02, 0.045, 0.035], b: [0.75, 0.75, 0.72], m: 0, f: 0, w: 1.4, beat: 3.4, v: 8.5 },
 };
-const VOICE = { rook: 'rooks', buzzard: 'soar', pigeon: 'woodpigeon', tit: 'greattit', finch: 'robin', goldfinch: 'robin', wagtail: 'greattit' };
+const VOICE = { buzzard: 'soar', pigeon: 'woodpigeon', tit: 'greattit', finch: 'robin', goldfinch: 'robin', wagtail: 'greattit' };
 for (const k in KIND) KIND[k].len = KIND[k].s / 1.9;
 export class Birds {
   constructor(scene, shadowScene, world) {
@@ -71,7 +71,7 @@ export class Birds {
       f.t += dt; f.life -= dt; const away = Math.hypot(f.x - eye.x, f.z - eye.z), g = this.w.height(f.x, f.z) ?? f.y - 20, night = sunY < -0.1 && f.type !== 'starlings'; if (away > 620 || (f.life < 0 && away > 90) || (night && away > 60) || (f.type === 'small' && away > 75) || (f.life < -60)) f.dead = true;
       // where the flock is bound
       let sp = f.b[0] ? f.b[0].K.v : 8; if (f.type === 'rooks' || f.type === 'moor' || f.type === 'starlings') { f.a += dt * 0.35 * Math.sin(f.t * 0.31 + f.x * 0.001); if (away > 330) f.a = Math.atan2(eye.z - f.z, eye.x - f.x); const k = f.type === 'starlings' ? 0.45 : 0.8; f.x += Math.cos(f.a) * sp * k * dt; f.z += Math.sin(f.a) * sp * k * dt; if (f.type === 'starlings') f.a += dt * 0.6 * Math.sin(f.t * 0.5); f.y += (g + (f.type === 'starlings' ? 55 : f.type === 'moor' ? 16 : 34) + 8 * Math.sin(f.t * 0.23) - f.y) * dt * 0.5; }
-      if (R() < dt * ({ rooks: 0.55, soar: 0.06, lark: 0, moor: 0.16, small: 0.012, ground: 0.03, hover: 0.04 }[f.type] || 0)) this.calls.push({ what: VOICE[f.b[0].kind] || (f.type === 'rooks' ? 'rooks' : f.b[0].kind), x: f.b[0].x, y: f.b[0].y, z: f.b[0].z }); if (f.type === 'lark') f.sing = f.b[0].y > g + 8;
+      if (f.b[0].kind !== 'rook' && R() < dt * ({ soar: 0.06, lark: 0, moor: 0.16, small: 0.012, ground: 0.03, hover: 0.04 }[f.type] || 0)) this.calls.push({ what: VOICE[f.b[0].kind] || f.b[0].kind, x: f.b[0].x, y: f.b[0].y, z: f.b[0].z }); if (f.type === 'lark') f.sing = f.b[0].y > g + 8;
       for (let i = 0; i < f.b.length; i++) { const b = f.b[i], K = b.K; b.t += dt; let tx = f.x, ty = f.y, tz = f.z, pull = 1, turn = 2.2, want = K.v;
         if (f.type === 'soar') { const a = f.t * 0.17 + i * 2.4, r = f.r + i * 14; tx = f.x + Math.cos(a + 0.5) * r; tz = f.z + Math.sin(a + 0.5) * r; ty = g + 70 + 22 * Math.sin(f.t * 0.06) + i * 9; b.flap = Math.sin(b.t * 0.62 + i) + Math.sin(b.t * 0.23 + i * 2) > 1.1 ? 1 : 0; turn = 1.4; }
         else if (f.type === 'lark') { const up = clamp(f.t % 95 / 32, 0, 1) * clamp((95 - f.t % 95) / 14, 0, 1), a = b.t * 0.55; tx = f.x + Math.cos(a) * 9; tz = f.z + Math.sin(a) * 9; ty = g + 1 + f.top * up; b.flap = 1; turn = 3; }
