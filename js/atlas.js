@@ -24,6 +24,7 @@ export const SHAPE = {
   oval: blade(0.44, 0.75), round: g => { g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(0.62, 0.02, 0.62, 0.95, 0, 0.94); g.bezierCurveTo(-0.62, 0.95, -0.62, 0.02, 0, 0); }, lance: blade(0.13, 0.5), leaflet: blade(0.24, 0.6), birch: g => { g.beginPath(); g.moveTo(0, 0); g.lineTo(0.36, 0.2); g.lineTo(0.28, 0.5); g.lineTo(0, 1); g.lineTo(-0.28, 0.5); g.lineTo(-0.36, 0.2); g.closePath(); },
   oak: g => { g.beginPath(); g.moveTo(0, 0); const L = [[0.1, 0.1, 0.06, 0.18], [0.27, 0.24, 0.12, 0.34], [0.36, 0.44, 0.17, 0.53], [0.38, 0.68, 0.18, 0.75], [0.26, 0.92, 0, 0.98]]; for (const [a, b, c, d] of L) g.bezierCurveTo(a + 0.06, b - 0.09, a + 0.08, b + 0.06, c, d); for (const [a, b, c, d] of [...L].reverse()) { const p = L[L.findIndex(e => e[0] === a) - 1] || [0, 0, 0, 0]; g.bezierCurveTo(-a - 0.08, b + 0.06, -a - 0.06, b - 0.09, -p[2], p[3]); } },
   thorn: g => { g.beginPath(); g.moveTo(0, 0); for (const [x, y] of [[0.1, 0.22], [0.42, 0.36], [0.3, 0.46], [0.16, 0.5], [0.36, 0.68], [0.2, 0.78], [0, 1], [-0.2, 0.78], [-0.36, 0.68], [-0.16, 0.5], [-0.3, 0.46], [-0.42, 0.36], [-0.1, 0.22]]) g.lineTo(x, y); g.closePath(); },
+  nettle: g => { g.beginPath(); g.moveTo(0, 0.05); const n = 9, w = t => 0.31 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.62)), 0.85); for (const s of [1, -1]) for (let i = 0; i < n; i++) { const t = s > 0 ? (i + 0.5) / n : 1 - (i + 0.5) / n, k = w(t); g.lineTo(s * k, t + 0.035); g.lineTo(s * k * 0.8, s > 0 ? t + 0.05 : t - 0.03); if (s > 0 && i === n - 1) g.lineTo(0, 1); } g.closePath(); },
   holly: g => { g.beginPath(); g.moveTo(0, 0); for (const s of [1, -1]) { const p = s > 0 ? [0, 1, 2, 3, 4] : [4, 3, 2, 1, 0]; for (const i of p) { const y = 0.1 + i * 0.18, a = [s * 0.16, y], t = [s * (0.4 - Math.abs(i - 2) * 0.05), y + 0.1]; if (s > 0) { g.quadraticCurveTo(...a, ...t); } else { g.lineTo(...t); g.quadraticCurveTo(...a, s * 0.16, y - 0.04); } } if (s > 0) { g.quadraticCurveTo(0.15, 0.85, 0, 1); } } g.closePath(); },
 };
 export function leaf(g, R, x, y, a, k, shape, c, o = {}) {
@@ -38,4 +39,17 @@ export function spray(g, R, o) {                           // a twig that forks,
       for (const q of o.pair ? [1, -1] : [s]) o.leaf(g, R, px, py, a + q * (o.angle + (R() - 0.5) * 0.5), o.size * (0.75 + 0.45 * R())); if (d && i < n && i > (d > 1 ? 0 : 1)) twig(px, py, a + s * (0.6 + 0.35 * R()), l * (0.62 - 0.36 * i / n) * (0.85 + 0.3 * R()), d - 1);
     } o.leaf(g, R, px, py, a, o.size);
   }; twig(0, 0.0, 0, o.len || 0.8, o.depth ?? 1);
+}
+
+// A leafy branchlet: shoots of uneven length leave a stem alternately, or in pairs, with clear gaps between them, and the
+// leaves keep close to each. The shoots behind are drawn first and darker. All lengths are shares of the cell.
+export function branchlet(g, R, o) {
+  const n = o.n || 6, len = o.len || 0.9, P = []; let x = 0, y = 0, a = (R() - 0.5) * 0.12; g.strokeStyle = hsl(28, 22, 22);
+  const bend = (o.droop || 0) / n; for (let i = 0; i <= n; i++) { P.push([x, y, a]); g.lineWidth = 0.011 * (1 - 0.7 * i / n); g.beginPath(); g.moveTo(x, y); x -= Math.sin(a) * len / (n + 1); y += Math.cos(a) * len / (n + 1); g.lineTo(x, y); g.stroke(); a += (R() - 0.5) * 0.3 + bend; }
+  const shoots = []; for (let i = 1; i <= n; i++) for (const s of o.pair && i < n ? [-1, 1] : [i % 2 ? 1 : -1]) { const t = i / n; shoots.push([...P[i], i === n ? 0 : s, o.side * (o.taper ? 1.15 - 0.75 * t : 0.65 + 0.7 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15))) * (0.65 + 0.6 * R())]); }
+  shoots.sort(() => R() - 0.5).forEach(([x, y, a, s, l], q) => {
+    const shade = 0.68 + 0.5 * q / shoots.length + 0.1 * R(), m = Math.max(2, Math.round(l / o.gap)); a += s * (o.angle + (R() - 0.5) * 0.35); g.lineWidth = 0.0045;
+    for (let i = 1; i <= m; i++) { const nx = x - Math.sin(a) * l / m, ny = y + Math.cos(a) * l / m; g.strokeStyle = hsl(28, 22, 24); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (R() - 0.5) * 0.22 + (o.sag || 0) * s; for (const e of o.twin ? [-1, 1] : [i % 2 ? 1 : -1]) o.leaf(g, R, x, y, a + e * (o.out + (R() - 0.5) * 0.5), o.size * (0.75 + 0.4 * R()), shade); }
+    o.leaf(g, R, x, y, a, o.size, shade);
+  });
 }
