@@ -7,12 +7,12 @@ import { Sheet, branchlet, leaf, pinnate, hsl } from './atlas.js';
 import { rng, clamp, lerp, gnoise, smooth } from './util.js';
 import { SPECIES, TREE_TILE, TREE_N } from './landscape.js';
 
-const green = { oak: [78, 38, 25], ash: [84, 36, 28], beech: [80, 42, 27], birch: [74, 38, 31], alder: [92, 30, 21], willow: [78, 20, 37], hawthorn: [86, 36, 23], holly: [104, 32, 21], hazel: [76, 38, 29], rowan: [90, 32, 25] };
+const green = { oak: [78, 38, 25], ash: [84, 36, 28], beech: [80, 42, 27], birch: [74, 38, 31], alder: [92, 30, 21], willow: [78, 20, 37], hawthorn: [86, 36, 23], holly: [104, 32, 21], hazel: [76, 38, 29], rowan: [90, 32, 25], weeping: [72, 40, 40] };
 const dim = (c, k) => [c[0], c[1], c[2] * k];
 // the colours of each species' leaves through the year; null where the tree stands bare
 const EVER = { holly: 1, pine: 1, gorse: 1 };
 const AUTUMN = { oak: [[35, 52, 28], [28, 48, 24], [44, 46, 31], [70, 32, 24]], ash: [[58, 46, 38], [66, 40, 32], [80, 34, 27]], beech: [[24, 66, 32], [30, 70, 38], [18, 56, 25], [36, 60, 40]], birch: [[48, 82, 48], [44, 76, 42], [52, 70, 52], [74, 36, 32]],
-  alder: [[85, 28, 20], [80, 26, 22], [38, 30, 22]], willow: [[52, 52, 42], [60, 44, 38], [76, 24, 34]], hawthorn: [[10, 52, 30], [28, 48, 30], [40, 40, 28]], hazel: [[46, 68, 45], [40, 58, 38], [54, 56, 46]], rowan: [[4, 70, 38], [12, 76, 42], [20, 70, 40]] };
+  alder: [[85, 28, 20], [80, 26, 22], [38, 30, 22]], willow: [[52, 52, 42], [60, 44, 38], [76, 24, 34]], hawthorn: [[10, 52, 30], [28, 48, 30], [40, 40, 28]], hazel: [[46, 68, 45], [40, 58, 38], [54, 56, 46]], rowan: [[4, 70, 38], [12, 76, 42], [20, 70, 40]], weeping: [[52, 62, 46], [56, 56, 42], [62, 48, 40]] };
 function tone(name, season, R) {
   const c = green[name]; if (!c || EVER[name] || season === 'summer') return c;
   if (season === 'spring') return [c[0] + 4, c[1] + 12, c[2] * 1.22];
@@ -46,6 +46,7 @@ function leafSheet(season = 'summer') {
   S.cell(10, (g, R) => branchlet(g, R, { n: 5, side: 0.2, gap: 0.12, angle: 0.95, out: 0.75, size: 0.25, len: 0.82, leaf: rowan, ...bare }));
   S.cell(11, (g, R) => branchlet(g, R, { n: 8, side: 0.34, gap: 0.045, angle: 0.6, out: 0.4, size: 0.1, leaf: furze }));
   S.cell(12, (g, R) => branchlet(g, R, { n: 8, side: 0.36, gap: 0.045, angle: 1, out: 0.85, size: 0.085, leaf: may, ...bare }));
+  S.cell(13, on('weeping', 'lance', { n: 5, side: 0.85, gap: 0.03, angle: 0.12, out: 0.35, size: 0.07, taper: true }));   /* long hanging strands, side by side */
   return S;
 }
 
@@ -60,6 +61,8 @@ const FORM = {
   hawthorn: { h: 5.6, trunk: 0.18, r: 2.9, env: dome, n: 340, girth: 0.15, pull: 0.1, hang: 0.1, card: 0.66, cards: 1250, bark: [0.19, 0.155, 0.12], rough: 0.8, crook: 0.7 }, holly: { h: 7, trunk: 0.06, r: 2.1, env: t => Math.pow(Math.max(0, 1 - t), 0.65) * smooth(-0.15, 0.15, t), n: 320, girth: 0.14, pull: 0.2, hang: 0.25, card: 0.62, cards: 1350, bark: [0.3, 0.3, 0.27], rough: 0.2, crook: 0.2 },
   hazel: { h: 5.4, trunk: 0.03, r: 2.8, env: t => Math.sqrt(Math.max(0, Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15)))) * (0.5 + 0.5 * t), n: 320, girth: 0.07, pull: 0.7, hang: 0.3, card: 0.8, cards: 820, bark: [0.24, 0.185, 0.13], rough: 0.2, crook: 0.2, stems: 7 },
   pine: { h: 20, trunk: 0.4, r: 5, env: t => Math.pow(Math.max(0, 1 - Math.abs(t - 0.6) / 0.62), 0.45), n: 620, girth: 0.33, pads: 24, pull: 0.05, hang: -0.25, card: 0.9, cards: 3000, bark: [0.2, 0.145, 0.115], high: [0.46, 0.2, 0.085], rough: 1, crook: 0.55, pine: 1, stubs: 1 }, rowan: { h: 8.5, trunk: 0.2, r: 2.5, env: oval, n: 300, girth: 0.12, pull: 0.7, hang: 0.4, card: 0.8, cards: 1000, bark: [0.3, 0.28, 0.245], rough: 0.25, crook: 0.3, stems: 2 },
+  // the weeping willow: a broad low dome whose long shoots hang in curtains, some of them to the ground
+  weeping: { h: 12, trunk: 0.2, r: 7.2, env: t => Math.sqrt(Math.max(0, 1 - t * t)) * smooth(-0.15, 0.25, t), n: 480, girth: 0.6, pull: 0.2, hang: 3.2, card: 2.4, cards: 1700, bark: [0.2, 0.17, 0.135], rough: 1, crook: 0.45 },
   gorse: { h: 1.75, trunk: 0.0, r: 1.3, env: t => Math.sqrt(Math.max(0, 1 - t * t * 0.96)), n: 220, girth: 0.03, pull: 0.4, hang: 0, card: 0.3, cards: 1500, bark: [0.2, 0.16, 0.1], rough: 0.6, crook: 0.4, stems: 5 },
 };
 function grow(f, R, v) {
@@ -160,8 +163,8 @@ void main(){ if(vFade<.02) discard;
 #endif`;
 // pictures of trees: eight sides by three heights of view
 const IVS = /* glsl */`
-attribute vec2 corner; attribute vec4 iA,iB; uniform vec4 uFade; uniform vec4 uVar[26]; uniform vec3 uTile; varying vec2 vU,vU2,vA; varying vec3 vW,vR; varying float vFade,vTint,vRot,vTurn; uniform vec3 uCam,uSun; uniform float uShadowPass; uniform sampler2D uNoise; uniform float uTime;
-void main(){ vec3 b=iA.xyz+uTile; float sp=iA.w, d=distance(uCam,b), thin=smoothstep(900.,3200.,d)*.72; gl_Position=vec4(2.,2.,2.,1.); vFade=0.; if(sp>11.5) return; if(iB.w<thin) return; if(sp>10.5&&d>1100.) return;
+attribute vec2 corner; attribute vec4 iA,iB; uniform vec4 uFade; uniform vec4 uVar[28]; uniform vec3 uTile; varying vec2 vU,vU2,vA; varying vec3 vW,vR; varying float vFade,vTint,vRot,vTurn; uniform vec3 uCam,uSun; uniform float uShadowPass; uniform sampler2D uNoise; uniform float uTime;
+void main(){ vec3 b=iA.xyz+uTile; float sp=iA.w, d=distance(uCam,b), thin=smoothstep(900.,3200.,d)*.72; gl_Position=vec4(2.,2.,2.,1.); vFade=0.; if(sp>12.5) return; if(iB.w<thin) return; if(sp>10.5&&d>1100.) return;
   vFade=smoothstep(uFade.x,uFade.y,d); if(uShadowPass>.5) vFade=1.; if(vFade<=0.) return;
   float k=sp*2.+step(.5,iB.z); vec4 v=uVar[int(k)]; float S=iB.x*(1.+thin*.75); if(uShadowPass<.5) S*=smoothstep(0.,.1,iB.w-thin+step(thin,0.))*(1.-smoothstep(uFade.z*.9,uFade.z,d));   /* far trees come up small */
   vec3 c=b+vec3(0,v.y*S,0); vec3 V=uShadowPass>.5?uSun:normalize(uCam-c); float el=asin(clamp(V.y,-1.,1.)); float e=clamp(floor(el/.5236+.5),0.,2.); vec3 r=normalize(vec3(V.z,0.,-V.x)), u=cross(V,r); if(el<0.){ u=vec3(0,1,0); }
@@ -181,7 +184,7 @@ void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); t.a=min(1.,t.a*mix(1.,3.2,
 export class Trees {
   constructor(renderer, scene, shadowScene, pool) {
     this.scene = scene; this.shadowScene = shadowScene; this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.leafTex = { value: leafSheet().texture() }; this.sheet = new Sheet(4, 4, 4, 1);
-    this.crown = { value: new THREE.Vector4(0.45, 0.55, 0.35, 1.15) }; this.bare = { value: 0 }; this.season = 'summer'; this.NEAR = 38; this.MID = 105; this.FAR = 2600; this.models = []; const cellOf = (s, v) => s === 6 && v ? 12 : s;
+    this.crown = { value: new THREE.Vector4(0.45, 0.55, 0.35, 1.15) }; this.bare = { value: 0 }; this.season = 'summer'; this.NEAR = 38; this.MID = 105; this.FAR = 2600; this.models = []; const cellOf = (s, v) => s === 6 && v ? 12 : s === 12 ? 13 : s;
     SPECIES.forEach((name, s) => { for (let v = 0; v < 2; v++) { const f = FORM[name], R = rng(1000 + s * 17 + v * 5), T = grow(f, R, v), uv = this.sheet.uv(cellOf(s, v)), a = new Mesh3(), b = new Mesh3(); wood(a, T, f, 0.009, false); const spray = (M, far) => leaves(M, T, f, uv, rng(5000 + s * 17 + v * 5), Math.round(f.cards * 1.7), f.card * 0.8, Math.round(f.cards * 0.72), 1.5, far); spray(a, false); wood(b, T, f, f.h > 8 ? 0.035 : 0.015, true); spray(b, true); const half = Math.max(T.H * 0.53, T.rad * 1.35 + f.card * 0.5); this.models.push({ geo: [a.geo(), b.geo()], H: T.H, half, mid: T.H * 0.5, r: f.girth }); } });
     for (let v = 0; v < 2; v++) this.models.push({ geo: [rock(31 + v * 7, 5), rock(31 + v * 7, 2)], H: 1, half: 1.4, mid: 0.4, r: 1.0, rock: true });
     this.vars = this.models.map(m => new THREE.Vector4(m.half, m.mid, m.H, 0)); this.capture(renderer);
@@ -198,8 +201,8 @@ export class Trees {
     const mat = material({ vs: TVS, fs: TFS, side: THREE.DoubleSide, depth: false, uniforms: { uLeaf: this.leafTex, uFade: { value: new THREE.Vector4(-2, -1, 1e8, 1e9) }, uTall: { value: 1 }, uCrown: this.crown, uBare: { value: 0 }, uMode: mode, uFlip: { value: 0 } } }).main;
     for (const [t, m, c] of [[this.col, 1, new THREE.Color(0.3, 0.36, 0.16)], [this.nor, 2, new THREE.Color(0.5, 0.85, 0.5)]]) {
       mode.value = m; r.setRenderTarget(t); t.scissorTest = false; t.viewport.set(0, 0, W, H); t.texture.generateMipmaps = false; r.setRenderTarget(t); r.setClearColor(c, 0); r.clear();
-      this.models.slice(0, 24).forEach((M, k) => { const g = new THREE.InstancedBufferGeometry(); for (const a in M.geo[1].attributes) g.setAttribute(a, M.geo[1].attributes[a]); g.setIndex(M.geo[1].index); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([0, 0.5, 0, 0]), 4)); g.instanceCount = 1; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; sc.add(me); cam.left = cam.bottom = -M.half / 0.98; cam.right = cam.top = M.half / 0.98; cam.near = 0.1; cam.far = 200; cam.updateProjectionMatrix();
-        for (let e = 0; e < 3; e++) for (let a = 0; a < 8; a++) { const az = a * Math.PI / 4, el = e * Math.PI / 6 + (e === 0 ? 0.06 : 0); cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(80); cam.position.y += M.mid; cam.lookAt(0, M.mid, 0); const x = ((k % 4) * 8 + a) * 128, y = (Math.floor(k / 4) * 3 + e) * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; if (k === 23 && e === 2 && a === 7) t.texture.generateMipmaps = true; r.setRenderTarget(t); r.render(sc, cam); } sc.remove(me); });
+      this.models.slice(0, SPECIES.length * 2).forEach((M, k) => { const g = new THREE.InstancedBufferGeometry(); for (const a in M.geo[1].attributes) g.setAttribute(a, M.geo[1].attributes[a]); g.setIndex(M.geo[1].index); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([0, 0.5, 0, 0]), 4)); g.instanceCount = 1; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; sc.add(me); cam.left = cam.bottom = -M.half / 0.98; cam.right = cam.top = M.half / 0.98; cam.near = 0.1; cam.far = 200; cam.updateProjectionMatrix();
+        for (let e = 0; e < 3; e++) for (let a = 0; a < 8; a++) { const az = a * Math.PI / 4, el = e * Math.PI / 6 + (e === 0 ? 0.06 : 0); cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(80); cam.position.y += M.mid; cam.lookAt(0, M.mid, 0); const x = ((k % 4) * 8 + a) * 128, y = (Math.floor(k / 4) * 3 + e) * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; if (k === SPECIES.length * 2 - 1 && e === 2 && a === 7) t.texture.generateMipmaps = true; r.setRenderTarget(t); r.render(sc, cam); } sc.remove(me); });
       t.scissorTest = false;
     } r.setClearColor(old, oa); U.uCam.value.copy(cams);
   }
