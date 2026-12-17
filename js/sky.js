@@ -80,8 +80,9 @@ export class Sky {
     const m = new THREE.ShaderMaterial({ vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); gl_Position=p.xyww; }', fragmentShader: DOME, side: THREE.BackSide, depthWrite: false }); m.uniforms = { ...U, ...this.u };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), m); this.dome.frustumCulled = false; this.dome.renderOrder = 1000; scene.add(this.dome);
   }
-  // the sun's place for an hour of the day, at 53 degrees north in early June
-  static sunAt(h, out, dec = 0.38, lat = 0.925) { const a = (h - 13) / 24 * Math.PI * 2, s = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(a); const e = -Math.cos(dec) * Math.sin(a), n = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.sin(lat) * Math.cos(a); return out.set(e, s, -n).normalize(); }
+  // the sun's place for an hour of the day, at 53 degrees north; its declination is that of the season, from mid April, early June, mid October or late December
+  static dec = 0.38;
+  static sunAt(h, out, dec = Sky.dec, lat = 0.925) { const a = (h - 13) / 24 * Math.PI * 2, s = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(a); const e = -Math.cos(dec) * Math.sin(a), n = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.sin(lat) * Math.cos(a); return out.set(e, s, -n).normalize(); }
   light(sun) {                                            // the sun's colour once the air has taken its share
     const y = Math.max(sun.y, -0.02), am = 1 / (y + 0.15 * Math.pow(93.885 - Math.acos(clamp(y, -1, 1)) * 57.2958, -1.253) || 1), t = this.u.uTurb.value, on = clamp((sun.y + 0.012) / 0.04, 0, 1);
     return new THREE.Vector3(Math.exp(-am * (0.052 + 0.011 * t)), Math.exp(-am * (0.115 + 0.012 * t)), Math.exp(-am * (0.27 + 0.014 * t))).multiplyScalar(on);

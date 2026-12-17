@@ -1,6 +1,6 @@
 /* The ground's pieces, from 32 m to 4 km across, fine near the eye and coarse far off, and the grass that stands on them. */
 import * as THREE from 'three';
-import { U, LIGHT, TRI, WIND, GRASSCOL, material } from './gfx.js';
+import { U, LIGHT, TRI, WIND, GRASSCOL, SEASON, material } from './gfx.js';
 import { Q, VERTS } from './landscape.js';
 
 const MIN = 32, LEVELS = 8, REACH = 2.7;                  // piece sizes 32 << level; a piece is split within REACH of its size
@@ -34,11 +34,11 @@ void main(){
   float lush=clamp(.62-.4*rough+.35*wet+(n1.r-.5)*.3,0.,1.); vec3 c=grassCol(p,lush,clamp(moor,0.,1.),wood*.6); float gloss=.08, ao=1.; vec3 bump=vec3(0);
   c*=mix(1.,.72+.56*fine,near); c*=.86+.28*n2.r;
   // bracken and heather as they colour a hillside
-  float br=smoothstep(.52,.66,n1.g*.6+loose(mat2(.28,.96,-.96,.28)*p,61.).r*.45)*rough*(1.-wet)*(1.-wood); c=mix(c,mix(vec3(.11,.17,.035),vec3(.19,.2,.06),n2.b),br*.75*smoothstep(20.,90.,D));
-  float he=moor*smoothstep(.38,.6,n1.r*.55+loose(mat2(.92,-.39,.39,.92)*p,37.).g*.5)*(1.-smoothstep(.5,.85,wet)); c=mix(c,mix(vec3(.085,.07,.045),mix(vec3(.2,.095,.15),vec3(.15,.08,.12),n2.b),smoothstep(.42,.62,n2.g)),he*.9);
+  float br=smoothstep(.52,.66,n1.g*.6+loose(mat2(.28,.96,-.96,.28)*p,61.).r*.45)*rough*(1.-wet)*(1.-wood); vec3 bc=mix(vec3(.11,.17,.035),vec3(.19,.2,.06),n2.b); bc=mix(bc,mix(vec3(.25,.13,.06),vec3(.31,.18,.09),n2.b),uSeason.y); bc=mix(bc,mix(vec3(.17,.1,.055),vec3(.23,.14,.08),n2.b),uSeason.z); bc=mix(bc,vec3(.14,.17,.05),uSeason.x*.5); c=mix(c,bc,br*.75*smoothstep(20.,90.,D));   /* bracken: russet from autumn to spring */
+  float he=moor*smoothstep(.38,.6,n1.r*.55+loose(mat2(.92,-.39,.39,.92)*p,37.).g*.5)*(1.-smoothstep(.5,.85,wet)); vec3 hc=mix(vec3(.2,.095,.15),vec3(.15,.08,.12),n2.b); hc=mix(hc,mix(vec3(.11,.1,.05),vec3(.14,.09,.07),n2.b),clamp(uSeason.x+uSeason.y*.6+uSeason.z,0.,1.)); c=mix(c,mix(vec3(.085,.07,.045),hc,smoothstep(.42,.62,n2.g)),he*.9);   /* heather is purple only in late summer */
   // the floor of a wood: old leaves, moss and shade; far off, the trees themselves
   vec3 lit=mix(vec3(.07,.046,.025),vec3(.125,.082,.042),n3.g*near+.5*(1.-near)); lit=mix(lit,vec3(.07,.11,.025),smoothstep(.5,.72,n2.r)*.8); if(near>0.){ vec4 s=stones(p*9.); lit*=mix(1.,.65+.6*s.y,near*.8); }
-  c=mix(c,lit,wood*.86); float canopy=wood*smoothstep(1400.,2600.,D); c=mix(c,mix(vec3(.035,.062,.016),vec3(.062,.095,.024),n2.r),canopy); ao*=1.-.42*wood*smoothstep(60.,500.,D)*(1.-canopy);
+  lit=mix(lit,mix(vec3(.16,.08,.03),vec3(.24,.13,.05),n3.g*near+.5*(1.-near)),uSeason.y*.7+uSeason.z*.35); c=mix(c,lit,wood*.86); float canopy=wood*smoothstep(1400.,2600.,D); vec3 cc=mix(vec3(.035,.062,.016),vec3(.062,.095,.024),n2.r); cc=mix(cc,mix(vec3(.1,.07,.025),vec3(.15,.11,.03),n2.r),uSeason.y*.8); cc=mix(cc,mix(vec3(.065,.055,.05),vec3(.09,.075,.065),n2.r),uSeason.z); c=mix(c,cc,canopy); ao*=1.-.42*wood*smoothstep(60.,500.,D)*(1.-canopy);
   // bare earth: where the ground is worn already the rain opens it further, and dry weather lets the turf back
   float er=mix(.5,.13,uErode), b=smoothstep(er,er+.2,bare+e2*.42+(fine-.5)*.2), pa=smoothstep(.24,.5,path+e2*.22+(fine-.5)*.2+uErode*.1*step(.05,path)); vec3 soil=mix(vec3(.155,.112,.073),vec3(.098,.068,.044),n2.g); soil=mix(soil,vec3(.048,.032,.024),moor*.9); soil*=.78+.44*fine;
   if(near>0.&&(b>0.||pa>0.)){ vec4 s=stones(p*5.); float k=step(.66,s.y)*smoothstep(.1,.0,length(s.zw)*(1.+.6*(n3.b-.5))-.12-.24*fract(s.y*13.7))*smoothstep(.02,.1,s.x)*near; soil=mix(soil,mix(vec3(.2,.18,.15),vec3(.1,.092,.084),fract(s.y*7.3))*(.75+.5*n3.g),k*.8*(1.-moor*.7)); bump.xz+=s.zw*k*.6; }
@@ -56,6 +56,9 @@ void main(){
   float flat_=smoothstep(.93,.985,vN.y), low=smoothstep(.6-.26*uPuddle,.52-.26*uPuddle,n2.r*.75+fine*.12+.12), pud=uPuddle*low*flat_*clamp(pa*1.2+b*.8+smoothstep(.72,.92,wet)*.5*(1.-wood),0.,1.)*(1.-smoothstep(120.,300.,D));
   float run=uRunoff*max(pa,b)*(1.-flat_)*smoothstep(.5,.62,texture2D(uNoise,vec2(p.x+p.y,p.x-p.y)/23.+vec2(0,-uTime*.05)).b)*near; pud=max(pud,run*.6);
   vec3 R=c; if(pud>.01){ N=normalize(mix(N,vec3(0,1,0),pud*.95)); if(uRain>.02&&D<30.){ vec2 q=p*3.5, i=floor(q); vec2 h=h22(mod(i,512.)+floor(uTime*1.7+h12(i))*3.1); float t=fract(uTime*1.7+h12(i)), r=length(q-i-.3-.4*h), w=sin((r-t*.45)*42.)*exp(-abs(r-t*.45)*16.)*(1.-t)*step(h.x,uRain); N.xz+=normalize(q-i-.3-.4*h+1e-4)*w*.35*pud; N=normalize(N); } c=mix(c,c*.42,pud); gloss=mix(gloss,.97,pud); }
+  // hoar frost on the turf, and snow where the ground is flat enough to hold it, thinner under trees and on bare rock faces
+  if(uSnow.z>.01){ float f=uSnow.z*(1.-wood*.7)*(1.-earth*.5)*smoothstep(.3,.6,n3.g*.5+n2.r*.5+uSnow.z*.4); c=mix(c,vec3(.5,.54,.58)*(.85+.3*fine),f*.75); }
+  if(uSnow.x>.01){ float s=snowOn(vW,vN.y*1.1-.12)*(1.-wood*.45*(1.-canopy)); s*=1.-smoothstep(.0,.5,pud)*.7; c=mix(c,SNOW*(.88+.12*fine+.08*(n2.r-.5)),s); N=normalize(mix(N,normalize(vN+vec3(n3.r-.5,0.,n3.g-.5)*.08),s)); gloss=mix(gloss,.25,s); pud*=1.-s; }
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(reflect(-V,N),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
   gl_FragColor=vec4(air(o,vW),1.);
@@ -74,14 +77,14 @@ vec4 field(vec2 g){ vec2 i=floor(g), f=g-i; ivec2 o=ivec2(slot*${SP}.)+ivec2(i);
 void main(){
   vec2 p=patch_.xy+blade.xy, g=(p-patch_.zw)/PIECE; vec4 f=field(clamp(g,0.,63.999)); float dx=field(clamp(g+vec2(1.,0.),0.,63.99)).x-f.x, dz=field(clamp(g+vec2(0.,1.),0.,63.99)).x-f.x; vec3 n=normalize(vec3(-dx,PIECE,-dz)); if(g.x>62.9||g.y>62.9) n=normalize(vec3(0,1,0));
   float d=distance(vec3(p.x,f.x,p.y),uCam), k=1.-smoothstep(uLayer.x*(.55+.4*blade.z),uLayer.x*(.62+.4*blade.z),d), r=blade.z, tall=texture2D(uNoise,p/32.).r, tuft=texture2D(uNoise,p/4.).g;
-  float cover=smoothstep(r*.8,r*.8+.15,f.y), moor=f.z, H=(.1+.26*smoothstep(.3,.75,tall)+.16*tuft*moor+.1*f.w)*(.55+.75*fract(r*17.3))*k*cover*uLayer.z; float seed=step(.93,fract(r*91.7))*smoothstep(.5,.7,tall); H*=1.+.7*seed;
+  float cover=smoothstep(r*.8,r*.8+.15,f.y), moor=f.z, H=(.1+.26*smoothstep(.3,.75,tall)+.16*tuft*moor+.1*f.w)*(.55+.75*fract(r*17.3))*k*cover*uLayer.z; float seed=step(.93,fract(r*91.7))*smoothstep(.5,.7,tall); H*=1.+.7*seed*(1.-uSeason.x-uSeason.z-uSeason.y*.6); H*=1.-.25*uSeason.x-.15*uSeason.y-.35*uSeason.z; H*=1.-smoothstep(.15,.7,uSnow.x)*.85;
   float a=blade.w, t=vert.y; vec2 dir=vec2(cos(a),sin(a)); float gu=front(p); // the blade leans along an arc and keeps its length, pressed by rolling gusts, after Horizon Grass by SuddleMercury (MIT, licenses/horizon-grass-MIT.txt)
   float sw=sin(dot(p,uWind.xy)*.32-uTime*2.4+r*2.)*.5+.5, fl=sin(uTime*7.+r*40.+dot(p,vec2(1.7,1.3))); vec2 bend=dir*(.3+.45*fract(r*53.1))+uWind.xy*uWind.z*(.1+.28*sw+1.05*gu)+vec2(-dir.y,dir.x)*fl*uWind.z*.07; vec2 av=p-uCam.xz; float press=exp(-dot(av,av)*3.2)*step(uCam.y-f.x,2.4); bend+=av/(length(av)+.05)*press*1.9; float lean=clamp(length(bend),.001,1.45); vec2 bd=normalize(bend+1e-4); float wd=uLayer.y*(1.-.45*moor)*(1.+.25*seed)*step(.002,H);
   vec3 q=vec3(p.x,f.x-.015,p.y); q.xz+=bd*H*(1.-cos(lean*t))/lean; q.y+=H*sin(lean*t)/lean; vec2 side=vec2(-dir.y,dir.x); vec3 vv=normalize(uCam-q); float turn=abs(dot(normalize(vec2(vv.x,vv.z)),side)); q.xz+=side*vert.x*wd*(1.+.6*turn*step(6.,d));
   vec3 bn=normalize(vec3(dir.x,.35,dir.y)*sign(dot(dir,vv.xz)+.001)); vN=normalize(mix(n,bn,.32*(1.-smoothstep(10.,45.,d)))+vec3(0,.25,0)); vW=q; vT=t; vG=gu*min(uWind.z,1.);
-  vec3 c=grassCol(p,clamp(.2+f.w*.95,0.,1.),moor,0.); c*=.8+.5*fract(r*7.7); c=mix(c,vec3(.33,.29,.15),seed*smoothstep(.55,.9,t)); c=mix(c,vec3(.3,.26,.12),step(.86,fract(r*37.))*.6); vC=c*mix(mix(.34,1.,smoothstep(15.,70.,d)),1.22,t); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
+  vec3 c=grassCol(p,clamp(.2+f.w*.95,0.,1.),moor,0.); c*=.8+.5*fract(r*7.7); c=mix(c,vec3(.33,.29,.15),seed*smoothstep(.55,.9,t)); c=mix(c,vec3(.3,.26,.12),step(.86,fract(r*37.))*.6); c=mix(c,vec3(.55,.58,.62),uSnow.z*.6*smoothstep(.3,1.,t)); c=mix(c,vec3(.82,.84,.88),smoothstep(.2,.8,uSnow.x)*t*t*.6); vC=c*mix(mix(.34,1.,smoothstep(15.,70.,d)),1.22,t); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
 }`;
-function NOISEWIND() { return 'uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam;\n' + WIND; }
+function NOISEWIND() { return 'uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam;\n' + SEASON + WIND; }
 const GFS = /* glsl */`
 centroid varying vec3 vW,vN,vC; centroid varying float vT,vG;
 ` + LIGHT + /* glsl */`

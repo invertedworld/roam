@@ -44,12 +44,12 @@ export function spray(g, R, o) {                           // a twig that forks,
 // A leafy branchlet: shoots of uneven length leave a stem alternately, or in pairs, with clear gaps between them, and the
 // leaves keep close to each. The shoots behind are drawn first and darker. All lengths are shares of the cell.
 export function branchlet(g, R, o) {
-  const n = o.n || 6, len = o.len || 0.9, P = []; let x = 0, y = 0, a = (R() - 0.5) * 0.12; g.strokeStyle = hsl(28, 22, 22);
-  const bend = (o.droop || 0) / n; for (let i = 0; i <= n; i++) { P.push([x, y, a]); g.lineWidth = 0.011 * (1 - 0.7 * i / n); g.beginPath(); g.moveTo(x, y); x -= Math.sin(a) * len / (n + 1); y += Math.cos(a) * len / (n + 1); g.lineTo(x, y); g.stroke(); a += (R() - 0.5) * 0.3 + bend; }
+  const n = o.n || 6, len = o.len || 0.9, P = [], tw = o.tw || 1, tc = o.tc || [28, 22, 22]; let x = 0, y = 0, a = (R() - 0.5) * 0.12; g.strokeStyle = hsl(...tc);   // tw and tc: the twigs' width and colour, finer and greyer when bare
+  const bend = (o.droop || 0) / n; for (let i = 0; i <= n; i++) { P.push([x, y, a]); g.lineWidth = 0.011 * tw * (1 - 0.7 * i / n); g.beginPath(); g.moveTo(x, y); x -= Math.sin(a) * len / (n + 1); y += Math.cos(a) * len / (n + 1); g.lineTo(x, y); g.stroke(); a += (R() - 0.5) * 0.3 + bend; }
   const shoots = []; for (let i = 1; i <= n; i++) for (const s of o.pair && i < n ? [-1, 1] : [i % 2 ? 1 : -1]) { const t = i / n; shoots.push([...P[i], i === n ? 0 : s, o.side * (o.taper ? 1.15 - 0.75 * t : 0.65 + 0.7 * Math.sin(Math.PI * Math.min(1, t * 0.85 + 0.15))) * (0.65 + 0.6 * R())]); }
   shoots.sort(() => R() - 0.5).forEach(([x, y, a, s, l], q) => {
-    const shade = 0.68 + 0.5 * q / shoots.length + 0.1 * R(), m = Math.max(2, Math.round(l / o.gap)); a += s * (o.angle + (R() - 0.5) * 0.35); g.lineWidth = 0.0045;
-    for (let i = 1; i <= m; i++) { const nx = x - Math.sin(a) * l / m, ny = y + Math.cos(a) * l / m; g.strokeStyle = hsl(28, 22, 24); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (R() - 0.5) * 0.22 + (o.sag || 0) * s; for (const e of o.twin ? [-1, 1] : [i % 2 ? 1 : -1]) o.leaf(g, R, x, y, a + e * (o.out + (R() - 0.5) * 0.5), o.size * (0.75 + 0.4 * R()), shade); }
+    const shade = 0.68 + 0.5 * q / shoots.length + 0.1 * R(), m = Math.max(2, Math.round(l / o.gap)); a += s * (o.angle + (R() - 0.5) * 0.35); g.lineWidth = 0.0045 * tw;
+    for (let i = 1; i <= m; i++) { const nx = x - Math.sin(a) * l / m, ny = y + Math.cos(a) * l / m; g.strokeStyle = hsl(tc[0], tc[1], tc[2] + 2); g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (R() - 0.5) * 0.22 + (o.sag || 0) * s; for (const e of o.twin ? [-1, 1] : [i % 2 ? 1 : -1]) o.leaf(g, R, x, y, a + e * (o.out + (R() - 0.5) * 0.5), o.size * (0.75 + 0.4 * R()), shade); }
     o.leaf(g, R, x, y, a, o.size, shade);
   });
 }

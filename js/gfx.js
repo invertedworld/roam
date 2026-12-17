@@ -23,6 +23,7 @@ export const U = {
   uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCirrus: { value: 0.3 },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },
+  uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) },   // spring, autumn, winter; snow lying, ice, frost, snow falling
 };
 
 export const NOISE = /* glsl */`
@@ -56,8 +57,11 @@ vec2 skyUV(vec3 d){ d.y=max(d.y,.0); d/=abs(d.x)+d.y+abs(d.z)+1e-5; return vec2(
 uniform sampler2D uPano,uPanoOld; uniform float uPanoMix;
 vec3 skyAt(vec3 d,float lod){ vec2 q=skyUV(d); return mix(textureLod(uPanoOld,q,lod).rgb,textureLod(uPano,q,lod).rgb,uPanoMix); }
 `;
+export const SEASON = /* glsl */`uniform vec4 uSeason,uSnow;
+`;
 export const LIGHT = NOISE + CLOUD + DIR + /* glsl */`
 precision highp sampler2DShadow;
+` + SEASON + /* glsl */`
 uniform vec3 uSun,uSunCol,uMistBase,uShT; uniform float uAmb,uHaze,uWet,uPuddle,uRain,uErode,uFlash; uniform vec2 uMist;
 uniform highp sampler2DShadow uSh0,uSh1,uSh2,uSg0,uSg1,uSg2; uniform mat4 uShM[6]; uniform vec3 uShK;   // each map (uSh) fades in over the one before it (uSg)
 float tap(sampler2DShadow s,vec3 p,float r){ float a=0.; for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0):vec2(i<3?1.:-1.,i%2==0?1.:-1.)*r; a+=texture(s,vec3(p.xy+o,p.z)); } return a*.2; }
@@ -81,17 +85,24 @@ vec3 air(vec3 c,vec3 w){
   vec3 v=w-uCam; float d=length(v); v/=d; float m=uMist.x*exp(-max(uCam.y-uMistBase.y-.0*w.x,-20.)/uMist.y), k=clamp(v.y*d/uMist.y,-20.,20.); m*=abs(k)<.01?1.:(1.-exp(-k))/k;
   float f=1.-exp(-d*uHaze-min(d*m,12.)); vec3 s=skyAt(normalize(vec3(v.x,.035,v.z)),4.6); return mix(c,s,f);
 }
+// snow on a surface that faces up: a little lies first in the flattest places, and more spreads from them
+float snowOn(vec3 w,float up){ float n=texture2D(uNoise,w.xz/23.).r*.6+texture2D(uNoise,w.xz/3.1+.3).g*.4; return smoothstep(.5,.85,up+uSnow.x*.55-.55+(n-.5)*.35)*smoothstep(0.,.25,uSnow.x); }
+const vec3 SNOW=vec3(.86,.88,.92);
 `;
 export const DITHER = /* glsl */`
 float dith(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 `;
-// the colours of grass and moor, shared by the ground and the blades that stand on it
+// the colours of grass and moor, shared by the ground and the blades that stand on it, as the year turns them
 export const GRASSCOL = /* glsl */`
 vec3 grassCol(vec2 p,float lush,float moor,float wood){
   float a=(texture2D(uNoise,p/256.).r+texture2D(uNoise,mat2(.43,.9,-.9,.43)*p/151.).r-1.)*.74+.5, b=(texture2D(uNoise,mat2(.8,.6,-.6,.8)*p/41.).g+texture2D(uNoise,mat2(.17,-.985,.985,.17)*p/67.).g-1.)*.74+.5, c=texture2D(uNoise,mat2(.55,-.835,.835,.55)*p/9.).r, e=texture2D(uNoise,mat2(.95,.31,-.31,.95)*p/1024.+.4).g;
   vec3 low=mix(vec3(.095,.165,.028),vec3(.185,.235,.052),a*1.5-.35+(e-.5)), dry=mix(vec3(.21,.215,.07),vec3(.29,.25,.105),b);
   vec3 g=mix(dry,low,clamp(lush*1.5-.1+(a-.5)*.9+(b-.5)*.7,0.,1.)); g=mix(g,vec3(.06,.13,.03),clamp((c-.5)*1.1+lush*.25-.1,0.,.5));
-  vec3 m=mix(vec3(.2,.165,.075),vec3(.27,.225,.11),b); m=mix(m,vec3(.12,.14,.045),clamp((a-.45)*3.,0.,.8)); g=mix(g,m,moor); return mix(g,g*vec3(.55,.75,.6),wood*.8);
+  vec3 m=mix(vec3(.2,.165,.075),vec3(.27,.225,.11),b); m=mix(m,vec3(.12,.14,.045),clamp((a-.45)*3.,0.,.8)); g=mix(g,m,moor);
+  if(uSeason.x>0.) g=mix(g,mix(vec3(.12,.22,.04),vec3(.2,.27,.06),a)*mix(1.,.8,moor),uSeason.x*.6);   /* spring: fresh and short */
+  if(uSeason.y>0.) g=mix(g,mix(vec3(.17,.17,.06),vec3(.26,.2,.09),b)*mix(1.,.85,moor),uSeason.y*.55);   /* autumn: duller, the moor gone tawny */
+  if(uSeason.z>0.) g=mix(g,mix(mix(vec3(.075,.11,.04),vec3(.13,.145,.07),b*.7),vec3(.2,.15,.09)*(.8+.4*a),moor),uSeason.z*.75);   /* winter: the pasture a dull grey-green, the moor straw */
+  return mix(g,g*vec3(.55,.75,.6),wood*.8);
 }
 `;
 

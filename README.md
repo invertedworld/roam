@@ -40,6 +40,7 @@ Two British species are modelled: mallard and tufted duck, each with its drake, 
 | `at` | Position and direction: x, z, yaw, pitch |
 | `h` | Hour of the day |
 | `wx` | Weather |
+| `season` | Season: spring, summer, autumn or winter |
 | `s` | A shared scene, as produced by the sharing panel |
 
 ## Sounds

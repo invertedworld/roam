@@ -5,7 +5,12 @@
 import { clamp, lerp, smooth } from './util.js';
 const IDLE = 60000, FADE = 2.6;
 // weathers for the scenes, each with the hours that suit it
-const SKIES = [['fine', [6.3, 8.2, 11, 15.5, 19.4, 20.4]], ['fair', [9, 13, 16.5, 19]], ['showers', [10.5, 14, 17.5, 18.8]], ['high', [7.2, 18.6, 20.1]], ['overcast', [12, 16]], ['rain', [11, 15]], ['squall', [13.5]], ['thunder', [16, 18.2]], ['mist', [5.7, 6.6]], ['drizzle', [10]]];
+const SKIES = {
+  spring: [['fine', [6.8, 10, 14, 18.6]], ['showers', [11, 15.5, 17.8]], ['fair', [9.5, 13, 17]], ['high', [8, 18.2]], ['mist', [6.2, 7]], ['drizzle', [12]]],
+  summer: [['fine', [6.3, 8.2, 11, 15.5, 19.4, 20.4]], ['fair', [9, 13, 16.5, 19]], ['showers', [10.5, 14, 17.5, 18.8]], ['high', [7.2, 18.6, 20.1]], ['overcast', [12, 16]], ['rain', [11, 15]], ['squall', [13.5]], ['thunder', [16, 18.2]], ['mist', [5.7, 6.6]], ['drizzle', [10]]],
+  autumn: [['fine', [9, 12, 15.5, 17.6]], ['fair', [10.5, 14, 17]], ['mist', [8.3, 9.2]], ['overcast', [12.5]], ['rain', [13]], ['showers', [11, 16]], ['squall', [14]]],
+  winter: [['snow', [10, 12, 14.5]], ['fine', [9.4, 11, 13, 15, 16]], ['fair', [11.5, 14]], ['mist', [9.3, 10.2]], ['overcast', [12]], ['high', [10.5, 15.4]]],
+};   // the weathers for the scenes in each season, each with the hours that suit it
 const pick = a => a[Math.floor(Math.random() * a.length)], deal = (bag, all) => { if (!bag.length) bag.push(...all.slice().sort(() => Math.random() - 0.5)); return bag.pop(); },   /* each in turn, in a shuffled order */
   R = (a, b) => a + (b - a) * Math.random();
 const yawOf = (x, z) => Math.atan2(-x, -z);                // the bearing whose forward direction is (x, z)
@@ -14,7 +19,7 @@ const yawOf = (x, z) => Math.atan2(-x, -z);                // the bearing whose 
    paused(), setPaused(on), onChange(on) } */
 export function createAttract(o) {
   const el = document.createElement('canvas'); el.id = 'attract'; document.body.append(el); const g = el.getContext('2d');
-  const kinds = [], skies = []; let on = false, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false;
+  const kinds = [], seas = [], skies = {}; let on = false, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false;
   const H = (x, z) => o.ground.heightAt(x, z), wood = (x, z) => o.ground.coverAt(x, z)?.wood ?? 0;
   const later = f => (queue = queue.then(f).catch(e => console.warn('attract', e)));
   const frame = () => new Promise(r => { grab = r; });
@@ -62,8 +67,8 @@ export function createAttract(o) {
 
   function next() {
     return later(() => !on || leaving ? null : cut(async () => {
-      const s = plan(), sky = deal(skies, SKIES); shot = null; pose(s, 0, 0); s.t = 0;
-      await o.arrive({ ...o.place(), x: o.me.x, y: o.me.y, z: o.me.z, yaw: o.me.yaw, pitch: o.me.pitch, fly: true, hour: pick(sky[1]) });
+      const s = plan(), sea = deal(seas, Object.keys(SKIES)), sky = deal(skies[sea] ||= [], SKIES[sea]); shot = null; pose(s, 0, 0); s.t = 0;
+      await o.arrive({ ...o.place(), x: o.me.x, y: o.me.y, z: o.me.z, yaw: o.me.yaw, pitch: o.me.pitch, fly: true, hour: pick(sky[1]), season: sea });
       if (!on || leaving) return; o.setWeather(sky[0]); shot = s; ahead = false;
     }));
   }

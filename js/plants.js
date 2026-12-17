@@ -46,36 +46,49 @@ function models(S) {
     heather: B(b => { for (let i = 0; i < 17; i++) { const a = r(0, 6.28), d = 0.4 * Math.sqrt(R()); b.quad(S, 10, Math.cos(a) * d, -0.05, Math.sin(a) * d, r(0, 6.28), 0.28, 0.5, r(0.34, 0.5), 0.5, 0.25); } }), bilberry: tuft(11, 11, 0.36, 0.42, 0.32, { pitch: 0.4 }), cotton: tuft(12, 4, 0.3, 0.3, 0.4), rush: B(b => { for (let i = 0; i < 5; i++) b.quad(S, 13, r(-0.06, 0.06), -0.02, r(-0.06, 0.06), i * 1.26, 0.06, 0.7, 0.78, 1, 0.12); }), reed: B(b => { for (let i = 0; i < 7; i++) b.quad(S, 14, r(-0.4, 0.4), -0.1, r(-0.4, 0.4), r(0, 6.28), 0.03, 0.75, r(1.3, 1.95), 1, 0.12, 3); }), iris: B(b => { for (let i = 0; i < 4; i++) b.quad(S, 15, r(-0.16, 0.16), -0.03, r(-0.16, 0.16), r(0, 6.28), 0.05, 0.62, 0.95, 0.8, 0.1); }), garlic: tuft(16, 8, 0.4, 0.34, 0.3, { pitch: 0.3 }),
     stone: rock(11, 3, 0.55), cobble: B(b => { const g = rock(17, 1, 0.5), p = g.attributes, ix = g.index.array; for (let e = 0; e < 9; e++) { const x = r(-0.42, 0.42), z = r(-0.42, 0.42), s = r(0.035, 0.1), a = r(0, 6.28), c = Math.cos(a), d = Math.sin(a), t = r(0.7, 1.2); for (const i of ix) { const X = p.position.getX(i) * s, Z = p.position.getZ(i) * s; b.p.push(x + X * c - Z * d, p.position.getY(i) * s, z + X * d + Z * c); const nx = p.normal.getX(i), nz = p.normal.getZ(i); b.n.push(nx * c - nz * d, p.normal.getY(i), nx * d + nz * c); b.uv.push(0, 0); b.x.push(2, 0, 0, 0); b.c.push(0.3 * t, 0.275 * t, 0.24 * t, 0.9); b.i.push(b.k++); } } }), log: log(), thistle: B(b => { for (let i = 0; i < 3; i++) b.quad(S, 17, 0, -0.02, 0, i * 1.05, 0.03, 0.72, 0.95, 0.6, 0.06, 2); }), nettle: B(b => { for (let i = 0; i < 8; i++) b.quad(S, 18, r(-0.35, 0.35), 0, r(-0.35, 0.35), r(0, 6.28), 0.06, 0.4, r(0.55, 0.9), 0.8, 0.1); }) };
 }
+/* The year as each plant keeps it: how many stand ([0] of those planted), how tall ([1]), and how far gone to brown ([2]), and
+   the brown they go. Summer is as they are drawn. */
+const SEA = {
+  spring: { bluebell: [1, 1, 0], fern: [0.8, 0.75, 0], bracken: [0.6, 0.5, 0], bramble: [1, 0.9, 0], parsley: [1, 1, 0], buttercup: [0.7, 0.9, 0], daisy: [0.9, 0.9, 0], poppy: [0, 0.5, 0], clover: [0.6, 0.8, 0], foxglove: [0.15, 0.5, 0], heather: [1, 0.9, 0.55], bilberry: [1, 0.9, 0], cotton: [0.8, 0.9, 0], rush: [1, 0.9, 0], reed: [1, 0.75, 0.55], iris: [0.8, 0.8, 0], garlic: [1, 1, 0], thistle: [0.3, 0.5, 0], nettle: [1, 0.75, 0] },
+  summer: {},
+  autumn: { bluebell: [0, 1, 0], fern: [1, 0.95, 0.45], bracken: [1, 1, 0.9], bramble: [1, 1, 0.3], parsley: [0.4, 0.9, 0.8], buttercup: [0.3, 0.8, 0.2], daisy: [0.45, 0.85, 0.1], poppy: [0.15, 0.8, 0.6], clover: [0.4, 0.85, 0.2], foxglove: [0.35, 0.9, 0.85], heather: [1, 1, 0.4], bilberry: [1, 1, 0.7], cotton: [0.3, 0.8, 0.7], rush: [1, 1, 0.25], reed: [1, 1, 0.6], iris: [0.6, 0.9, 0.6], garlic: [0, 1, 0], thistle: [0.7, 1, 0.8], nettle: [0.8, 0.9, 0.35] },
+  winter: { bluebell: [0, 1, 0], fern: [0.5, 0.6, 0.9], bracken: [0.9, 0.55, 1], bramble: [0.9, 0.85, 0.45], parsley: [0.2, 0.65, 1], buttercup: [0, 1, 0], daisy: [0.25, 0.7, 0.15], poppy: [0, 1, 0], clover: [0, 1, 0], foxglove: [0.2, 0.8, 1], heather: [1, 0.95, 0.8], bilberry: [0.85, 0.8, 0.95], cotton: [0, 1, 0], rush: [1, 0.95, 0.45], reed: [1, 1, 0.9], iris: [0.3, 0.6, 1], garlic: [0, 1, 0], thistle: [0.3, 0.8, 1], nettle: [0.2, 0.5, 1] },
+};
+const BROWN = { bracken: [0.36, 0.2, 0.1], bilberry: [0.42, 0.13, 0.08], heather: [0.17, 0.12, 0.08], reed: [0.5, 0.43, 0.28], bramble: [0.32, 0.11, 0.09], fern: [0.38, 0.22, 0.1], rush: [0.32, 0.3, 0.14] }, DEAD = [0.3, 0.22, 0.13];
+const LOW = { bluebell: 1, bramble: 0.6, buttercup: 1, daisy: 1, clover: 1, heather: 0.8, bilberry: 1, garlic: 1, parsley: 0.4, fern: 0.5, bracken: 0.4, nettle: 0.3, iris: 0.3, cotton: 0.9, rush: 0.3 };   // how soon snow covers them
 const FADE = /* glsl */`bool gone(float k){ return k<1.&&fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>k; }   /* a fixed pattern of pixels, of which a share k is drawn */
 `;
 const VS = /* glsl */`
-attribute vec4 aX,aC,iA,iB; centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform sampler2D uNoise; uniform float uTime,uReach,uShadowPass; uniform vec3 uCam;
+attribute vec4 aX,aC,iA,iB; centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform sampler2D uNoise; uniform float uTime,uReach,uShadowPass; uniform vec3 uCam; uniform vec4 uSea,uSnow;
 ` + WIND + /* glsl */`
 void main(){ float d=distance(uCam,iA.xyz), c=cos(iB.x), s=sin(iB.x); float k=1.-smoothstep(uReach*(.62+.22*iB.y),uReach*(.78+.22*iB.y),d), big=aX.x>2.5?1.+.75*smoothstep(16.,62.,d):1.;   /* each plant keeps its size and fades in through a fine dither as it comes into reach */   /* flowers far off stand a little larger, or the grass would hide them */
-  vec3 q=position*iA.w*big*step(.001,k), n=normal; mat2 R=mat2(c,s,-s,c); q.xz=R*q.xz; n.xz=R*n.xz; q.y+=dot(q.xz,-iB.zw)*step(.1,1.); float g=gust(iA.xz); if(aX.x<1.5||aX.x>2.5){ float b=uWind.z*(.1+1.1*g*g)+(.02+.16*uWind.z*(.3+g))*step(uShadowPass,.5)*sin(uTime*(2.6+.9*aX.z)-dot(iA.xz,uWind.xy)*.7+aX.z*4.); b*=aX.y*aX.y*.34*iA.w; q.xz+=uWind.xy*b; q.y-=abs(b)*.3*aX.y; }   /* leaning and nodding along the wind */
+  float keep=step(fract(iB.y*7.31+iA.w*3.7),uSea.x*(1.-smoothstep(.25,.65,uSnow.x)*uSea.w)); vec3 q=position*iA.w*big*step(.001,k)*keep, n=normal; q.y*=uSea.y; mat2 R=mat2(c,s,-s,c); q.xz=R*q.xz; n.xz=R*n.xz; q.y+=dot(q.xz,-iB.zw)*step(.1,1.); float g=gust(iA.xz); if(aX.x<1.5||aX.x>2.5){ float b=uWind.z*(.1+1.1*g*g)+(.02+.16*uWind.z*(.3+g))*step(uShadowPass,.5)*sin(uTime*(2.6+.9*aX.z)-dot(iA.xz,uWind.xy)*.7+aX.z*4.); b*=aX.y*aX.y*.34*iA.w; q.xz+=uWind.xy*b; q.y-=abs(b)*.3*aX.y; }   /* leaning and nodding along the wind */
   vW=q+iA.xyz; vN=normalize(n+vec3(iB.z,0.,iB.w)*.7); vU=uv; vX=aX; vC=aC; vC.rgb*=.84+.32*iB.y; vFade=k; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`;
 const FS = /* glsl */`
 #ifdef DEPTH
 varying vec2 vU; varying vec4 vX; varying float vFade; uniform sampler2D uLeaf;
 ` + FADE + /* glsl */`void main(){ if(gone(vFade)) discard; if(vX.x>.5&&vX.x<1.5&&texture2D(uLeaf,vU).a<.4) discard; gl_FragColor=vec4(1.); }
 #else
-centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade;
+centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform vec4 uSea; uniform vec3 uSeaCol;
 ` + LIGHT + SURF + FADE + /* glsl */`
+// a plant dying back to its own brown, and snow on whatever faces up
+vec3 year(vec3 c,vec3 N,float k){ c=mix(c,uSeaCol*(.45+2.2*dot(c,vec3(.3,.6,.1))),uSea.z*k); if(uSnow.x>.02) c=mix(c,SNOW*.92,smoothstep(.1,.5,uSnow.x)*smoothstep(.45,.9,N.y)*mix(.95,.6,k)); return c; }
 void main(){ if(gone(vFade)) discard; vec3 N=normalize(vN+vec3(0,1e-4,0)), V=normalize(uCam-vW), c=max(vC.rgb,0.); if(vX.x>2.5&&!gl_FrontFacing) N=normalize(N*vec3(-1.,1.,-1.)); float a=1.;
   float sh=shadowAt(vW,vec3(0,.6,0))*cloudShade(vW); vec3 o;
-  if(vX.x>.5&&vX.x<1.5){ vec4 t=texture2D(uLeaf,vU); vec2 z=fwidth(vU)*vec2(2048.,2560.); float th=mix(.45,.2,clamp(log2(max(z.x,z.y))/4.,0.,1.)); if(t.a<th*.6) discard; a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); o=leafLight(c*t.rgb,N,vC.a,vW,sh,V,skyLight(vW)); }
-  else if(vX.x>2.5) o=leafLight(c,N,vC.a,vW,sh,V,skyLight(vW));
-  else { vec3 b=vX.x>1.5?rockCol(vW,N,c):barkCol(vU,c,vX.z,N,.5); float w=max(uWet,vX.x>1.5?smoothstep(.1,-.05,vX.w)*.4:0.); b*=mix(1.,.55,w); vec3 H=normalize(V+uSun); o=b*(uSunCol*sh*max(dot(N,uSun),0.)+ambient(N)*skyLight(vW)*vC.a)+uSunCol*sh*pow(max(dot(N,H),0.),50.)*w*.25; }
+  if(vX.x>.5&&vX.x<1.5){ vec4 t=texture2D(uLeaf,vU); vec2 z=fwidth(vU)*vec2(2048.,2560.); float th=mix(.45,.2,clamp(log2(max(z.x,z.y))/4.,0.,1.)); if(t.a<th*.6) discard; a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); o=leafLight(year(c*t.rgb,N,1.),N,vC.a,vW,sh,V,skyLight(vW)); }
+  else if(vX.x>2.5) o=leafLight(year(c,N,1.),N,vC.a,vW,sh,V,skyLight(vW));
+  else { vec3 b=year(vX.x>1.5?rockCol(vW,N,c):barkCol(vU,c,vX.z,N,.5),N,0.); float w=max(uWet,vX.x>1.5?smoothstep(.1,-.05,vX.w)*.4:0.); b*=mix(1.,.55,w); vec3 H=normalize(V+uSun); o=b*(uSunCol*sh*max(dot(N,uSun),0.)+ambient(N)*skyLight(vW)*vC.a)+uSunCol*sh*pow(max(dot(N,H),0.),50.)*w*.25; }
   gl_FragColor=vec4(air(o,vW),a); }
 #endif`;
 export class Plants {
   constructor(scene, shadowScene, pool) {
-    const S = sheet(), M = models(S), tex = { value: S.texture() }; this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.R = 88;
+    const S = sheet(), M = models(S), tex = { value: S.texture() }; this.sea = Object.fromEntries(PLANTS.map(n => [n, { uSea: { value: new THREE.Vector4(1, 1, 0, LOW[n] || 0) }, uSeaCol: { value: new THREE.Vector3(...(BROWN[n] || DEAD)) } }])); this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.R = 88;
     const near = blooms(), set = (n, m, cap, reach) => { const g = new THREE.InstancedBufferGeometry(); for (const k in m.attributes) g.setAttribute(k, m.attributes[k]); if (m.index) g.setIndex(m.index); const solid = n === 'stone' || n === 'cobble' || n === 'log'; for (const a of ['iA', 'iB']) g.setAttribute(a, new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
-      const mat = material({ vs: VS, fs: FS, side: solid ? THREE.FrontSide : THREE.DoubleSide, a2c: !solid, uniforms: { uLeaf: tex, uReach: { value: reach } } }), a = new THREE.Mesh(g, mat.main), b = new THREE.Mesh(g, mat.shadow); a.frustumCulled = b.frustumCulled = false; b.userData.cascade = c => c === 0 && g.instanceCount > 0 && n !== 'cobble'; scene.add(a); shadowScene.add(b); return { g, a, cap, reach, n: 0 }; };
+      const mat = material({ vs: VS, fs: FS, side: solid ? THREE.FrontSide : THREE.DoubleSide, a2c: !solid, uniforms: { uLeaf: tex, uReach: { value: reach }, ...this.sea[n] } }), a = new THREE.Mesh(g, mat.main), b = new THREE.Mesh(g, mat.shadow); a.frustumCulled = b.frustumCulled = false; b.userData.cascade = c => c === 0 && g.instanceCount > 0 && n !== 'cobble'; scene.add(a); shadowScene.add(b); return { g, a, cap, reach, n: 0 }; };
     this.sets = PLANTS.map(n => { const s = set(n, near[n] ? near[n][1] : M[n], n === 'bluebell' || n === 'heather' || n === 'bracken' || n === 'buttercup' ? 9000 : 3500, { cobble: 34, clover: 50, bluebell: 80, bilberry: 60 }[n] || 85); if (near[n]) s.near = set(n, near[n][0], 700, 85); return s; }); this.all = this.sets.flatMap(s => s.near ? [s, s.near] : [s]);
     this.last = new THREE.Vector3(1e9, 0, 0); this.solid = []; this.beds = [];
   }
+  setSeason(season) { for (const n of PLANTS) { const v = SEA[season][n] || [1, 1, 0]; this.sea[n].uSea.value.set(v[0], v[1], v[2], LOW[n] || 0); } }
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; this.last.set(1e9, 0, 0); }
   update(x, y, z, agl, cam) {
     const T = PLANT_TILE, R = this.R; this.tick = (this.tick || 0) + 1; if (agl < 80) for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) for (let i = Math.floor((x - R) / T); i <= Math.floor((x + R) / T); i++) {

@@ -9,26 +9,43 @@ import { SPECIES, TREE_TILE, TREE_N } from './landscape.js';
 
 const green = { oak: [78, 38, 25], ash: [84, 36, 28], beech: [80, 42, 27], birch: [74, 38, 31], alder: [92, 30, 21], willow: [78, 20, 37], hawthorn: [86, 36, 23], holly: [104, 32, 21], hazel: [76, 38, 29], rowan: [90, 32, 25] };
 const dim = (c, k) => [c[0], c[1], c[2] * k];
-function leafSheet() {
+// the colours of each species' leaves through the year; null where the tree stands bare
+const EVER = { holly: 1, pine: 1, gorse: 1 };
+const AUTUMN = { oak: [[35, 52, 28], [28, 48, 24], [44, 46, 31], [70, 32, 24]], ash: [[58, 46, 38], [66, 40, 32], [80, 34, 27]], beech: [[24, 66, 32], [30, 70, 38], [18, 56, 25], [36, 60, 40]], birch: [[48, 82, 48], [44, 76, 42], [52, 70, 52], [74, 36, 32]],
+  alder: [[85, 28, 20], [80, 26, 22], [38, 30, 22]], willow: [[52, 52, 42], [60, 44, 38], [76, 24, 34]], hawthorn: [[10, 52, 30], [28, 48, 30], [40, 40, 28]], hazel: [[46, 68, 45], [40, 58, 38], [54, 56, 46]], rowan: [[4, 70, 38], [12, 76, 42], [20, 70, 40]] };
+function tone(name, season, R) {
+  const c = green[name]; if (!c || EVER[name] || season === 'summer') return c;
+  if (season === 'spring') return [c[0] + 4, c[1] + 12, c[2] * 1.22];
+  if (season === 'autumn') { const a = AUTUMN[name]; return a[Math.floor(R() * a.length)]; }
+  return name === 'beech' && R() < 0.1 ? [30, 32, 46 + R() * 8] : null;   // winter: bare, but for the dead leaves young beech keeps
+}
+const berries = (g, R, x, y, n, h, l) => { for (let i = 0; i < n; i++) { g.fillStyle = hsl(h + R() * 6, 78, l + R() * 8); g.beginPath(); g.arc(x + (R() - 0.5) * 0.05, y + (R() - 0.5) * 0.05, 0.0085, 0, 7); g.fill(); } };
+function leafSheet(season = 'summer') {
   // size is the leaf's length as a share of the spray's, so that each comes out as long as it is in life
-  const S = new Sheet(4, 4, 1024, 5), on = (c, shape, o) => (g, R) => branchlet(g, R, { leaf: (g, R, x, y, a, k, d) => leaf(g, R, x, y, a, k, shape, dim(c, d)), ...o });
-  const feather = (c, pairs, w, o) => (g, R) => branchlet(g, R, { leaf: (g, R, x, y, a, k, d) => pinnate(g, R, x, y, a, k, pairs, 'leaflet', dim(c, d), w), ...o });
+  const S = new Sheet(4, 4, 1024, 5), as = (name, draw) => (g, R, x, y, a, k, d) => { const c = tone(name, season, R); if (c) draw(g, R, x, y, a, k, dim(c, d)); };
+  const bare = season === 'winter' ? { tw: 0.55, tc: [24, 14, 30] } : {}, twig = name => season === 'winter' && name === 'birch' ? { tw: 0.45, tc: [8, 22, 26] } : bare;   /* bare twigs: fine and grey, a birch's purplish */
+  const on = (name, shape, o) => (g, R) => branchlet(g, R, { leaf: as(name, (g, R, x, y, a, k, c) => leaf(g, R, x, y, a, k, shape, c)), ...o, ...twig(name) });
+  const feather = (name, pairs, w, o) => (g, R) => branchlet(g, R, { leaf: as(name, (g, R, x, y, a, k, c) => pinnate(g, R, x, y, a, k, pairs, 'leaflet', c, w)), ...o, ...bare });
   const needles = (n, l0, l1, w, spread, col) => (g, R, x, y, a, k, d) => { for (let i = 0; i < n; i++) { const b = a + (R() - 0.5) * spread, l = l0 + (l1 - l0) * R(), c = col(R); g.strokeStyle = hsl(c[0], c[1], c[2] * d); g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(b) * l, y + Math.cos(b) * l); g.stroke(); } };
-  const may = (g, R, x, y, a, k, d) => { leaf(g, R, x, y, a, k, 'thorn', dim(green.hawthorn, d)); if (R() < 0.6) for (let i = 0; i < 6; i++) { const px = x + (R() - 0.5) * 0.08, py = y + (R() - 0.5) * 0.08; g.fillStyle = hsl(58, 24, 80 + R() * 10); for (let e = 0; e < 5; e++) { g.beginPath(); g.arc(px + Math.cos(e * 1.256) * 0.0075, py + Math.sin(e * 1.256) * 0.0075, 0.0062, 0, 7); g.fill(); } g.fillStyle = hsl(40, 50, 62); g.beginPath(); g.arc(px, py, 0.003, 0, 7); g.fill(); } };
-  const spines = needles(13, 0.03, 0.07, 0.007, 2.6, R => [96 + R() * 20, 32, 17 + R() * 13]), furze = (g, R, x, y, a, k, d) => { spines(g, R, x, y, a, k, d); if (R() < 0.3) for (let i = 0; i < 3; i++) { g.fillStyle = hsl(47 + R() * 6, 92, 47 + R() * 10); g.beginPath(); g.ellipse(x + (R() - 0.5) * 0.05, y + (R() - 0.5) * 0.05, 0.016, 0.011, R() * 3, 0, 7); g.fill(); } };
-  S.cell(0, on(green.oak, 'oak', { n: 7, side: 0.36, gap: 0.055, angle: 0.95, out: 0.75, size: 0.125 }));
-  S.cell(1, feather(green.ash, 5, 0.36, { n: 4, side: 0.22, gap: 0.15, angle: 0.95, out: 0.7, size: 0.24, pair: true, len: 0.8 }));
-  S.cell(2, on(green.beech, 'oval', { n: 9, side: 0.44, gap: 0.046, angle: 1.05, out: 0.85, size: 0.095 }));
-  S.cell(3, on(green.birch, 'birch', { n: 8, side: 0.4, gap: 0.04, angle: 0.5, out: 0.9, size: 0.062, sag: -0.04 }));
-  S.cell(4, on(green.alder, 'round', { n: 7, side: 0.36, gap: 0.06, angle: 0.95, out: 0.9, size: 0.1 }));
-  S.cell(5, on(green.willow, 'lance', { n: 8, side: 0.4, gap: 0.04, angle: 0.6, out: 0.5, size: 0.13 }));
-  S.cell(6, on(green.hawthorn, 'thorn', { n: 8, side: 0.34, gap: 0.042, angle: 1, out: 0.85, size: 0.085 }));
-  S.cell(7, on(green.holly, 'holly', { n: 7, side: 0.34, gap: 0.062, angle: 0.95, out: 0.85, size: 0.13 }));
-  S.cell(8, on(green.hazel, 'round', { n: 6, side: 0.36, gap: 0.085, angle: 1, out: 0.85, size: 0.15 }));
+  const blossom = (g, R, x, y) => { for (let i = 0; i < 6; i++) { const px = x + (R() - 0.5) * 0.08, py = y + (R() - 0.5) * 0.08; g.fillStyle = hsl(58, 24, 80 + R() * 10); for (let e = 0; e < 5; e++) { g.beginPath(); g.arc(px + Math.cos(e * 1.256) * 0.0075, py + Math.sin(e * 1.256) * 0.0075, 0.0062, 0, 7); g.fill(); } g.fillStyle = hsl(40, 50, 62); g.beginPath(); g.arc(px, py, 0.003, 0, 7); g.fill(); } };
+  // the hawthorn that flowers: may blossom in spring, haws in autumn, a few left on the bare twigs in winter
+  const may = (g, R, x, y, a, k, d) => { const c = tone('hawthorn', season, R); if (c) leaf(g, R, x, y, a, k, 'thorn', dim(c, d)); if ((season === 'spring' || season === 'summer') && R() < 0.6) blossom(g, R, x, y); if (season === 'autumn' && R() < 0.45) berries(g, R, x, y, 5, 356, 30); if (season === 'winter' && R() < 0.12) berries(g, R, x, y, 3, 352, 24); };
+  const spines = needles(13, 0.03, 0.07, 0.007, 2.6, R => [96 + R() * 20, 32, 17 + R() * 13]), bloom = { spring: 0.6, summer: 0.3, autumn: 0.12, winter: 0.1 }[season], furze = (g, R, x, y, a, k, d) => { spines(g, R, x, y, a, k, d); if (R() < bloom) for (let i = 0; i < 3; i++) { g.fillStyle = hsl(47 + R() * 6, 92, 47 + R() * 10); g.beginPath(); g.ellipse(x + (R() - 0.5) * 0.05, y + (R() - 0.5) * 0.05, 0.016, 0.011, R() * 3, 0, 7); g.fill(); } };
+  const holly = (g, R, x, y, a, k, d) => { leaf(g, R, x, y, a, k, 'holly', dim(green.holly, d)); if ((season === 'winter' || season === 'autumn') && R() < 0.22) berries(g, R, x, y, 4, 356, 34); };
+  const rowan = as('rowan', (g, R, x, y, a, k, c) => { pinnate(g, R, x, y, a, k, 6, 'leaflet', c, 0.27); if (season === 'autumn' && R() < 0.35) berries(g, R, x, y, 9, 8, 42); });
+  S.cell(0, on('oak', 'oak', { n: 7, side: 0.36, gap: 0.055, angle: 0.95, out: 0.75, size: 0.125 }));
+  S.cell(1, feather('ash', 5, 0.36, { n: 4, side: 0.22, gap: 0.15, angle: 0.95, out: 0.7, size: 0.24, pair: true, len: 0.8 }));
+  S.cell(2, on('beech', 'oval', { n: 9, side: 0.44, gap: 0.046, angle: 1.05, out: 0.85, size: 0.095 }));
+  S.cell(3, on('birch', 'birch', { n: 8, side: 0.4, gap: 0.04, angle: 0.5, out: 0.9, size: 0.062, sag: -0.04 }));
+  S.cell(4, on('alder', 'round', { n: 7, side: 0.36, gap: 0.06, angle: 0.95, out: 0.9, size: 0.1 }));
+  S.cell(5, on('willow', 'lance', { n: 8, side: 0.4, gap: 0.04, angle: 0.6, out: 0.5, size: 0.13 }));
+  S.cell(6, on('hawthorn', 'thorn', { n: 8, side: 0.34, gap: 0.042, angle: 1, out: 0.85, size: 0.085 }));
+  S.cell(7, (g, R) => branchlet(g, R, { n: 7, side: 0.34, gap: 0.062, angle: 0.95, out: 0.85, size: 0.13, leaf: holly }));
+  S.cell(8, on('hazel', 'round', { n: 6, side: 0.36, gap: 0.085, angle: 1, out: 0.85, size: 0.15 }));
   S.cell(9, (g, R) => branchlet(g, R, { n: 6, side: 0.26, gap: 0.04, angle: 0.8, out: 0.3, size: 0.1, leaf: needles(15, 0.06, 0.1, 0.0045, 1.9, R => [100 + R() * 26, 24, 20 + R() * 15]) }));
-  S.cell(10, feather(green.rowan, 6, 0.27, { n: 5, side: 0.2, gap: 0.12, angle: 0.95, out: 0.75, size: 0.25, len: 0.82 }));
+  S.cell(10, (g, R) => branchlet(g, R, { n: 5, side: 0.2, gap: 0.12, angle: 0.95, out: 0.75, size: 0.25, len: 0.82, leaf: rowan, ...bare }));
   S.cell(11, (g, R) => branchlet(g, R, { n: 8, side: 0.34, gap: 0.045, angle: 0.6, out: 0.4, size: 0.1, leaf: furze }));
-  S.cell(12, (g, R) => branchlet(g, R, { n: 8, side: 0.36, gap: 0.045, angle: 1, out: 0.85, size: 0.085, leaf: may }));
+  S.cell(12, (g, R) => branchlet(g, R, { n: 8, side: 0.36, gap: 0.045, angle: 1, out: 0.85, size: 0.085, leaf: may, ...bare }));
   return S;
 }
 
@@ -129,14 +146,16 @@ const TFS = FADED + DITHER + /* glsl */`
 #ifdef DEPTH
 varying vec2 vU; varying vec4 vX; varying float vFade; uniform sampler2D uLeaf; void main(){ if(vFade<.5) discard; if(vX.x>.5&&vX.x<1.5&&texture2D(uLeaf,vU).a<.4) discard; gl_FragColor=vec4(1.); }
 #else
-centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform float uMode,uFlip;
+centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varying float vFade; uniform float uMode,uFlip,uBare;
 ` + LIGHT + SURF + /* glsl */`
 void main(){ if(vFade<.02) discard;
   vec3 N=normalize(vN+vec3(0,1e-4,0)), V=normalize(uCam-vW); float a=1.; vec3 c=max(vC.rgb,0.); float leafy=0.;
-  if(vX.x>1.5){ c=rockCol(vW,N,c); } else if(vX.x>.5){ vec4 t=texture2D(uLeaf,vU); vec2 z=fwidth(vU)*4096.; float lod=max(0.,log2(max(z.x,z.y))); float th=mix(.45,.26,clamp(lod/4.,0.,1.)); if(t.a<th*.6) discard; a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); c*=t.rgb; leafy=1.; }
+  if(vX.x>1.5){ c=rockCol(vW,N,c); } else if(vX.x>.5){ vec4 t=texture2D(uLeaf,vU); vec2 z=fwidth(vU)*4096.; float lod=max(0.,log2(max(z.x,z.y))); t.a=min(1.,t.a*mix(1.,2.6,uBare*clamp(lod/3.,0.,1.))); float th=mix(.45,.26,clamp(lod/4.,0.,1.)); if(t.a<th*.6) discard;   /* bare twigs would thin to nothing with distance */ a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); c*=t.rgb; leafy=1.; }
   else { c=barkCol(vU,c,vX.z,N,vX.w); }
   if(uMode>1.5){ gl_FragColor=vec4(N*.5+.5,a); return; } if(uMode>.5){ gl_FragColor=vec4(sqrt(c*mix(.38,1.08,vC.a)),a); return; }
-  float sh=shadowAt(vW,leafy>.5?vec3(0):N)*cloudShade(vW); vec3 o; if(leafy>.5) o=leafLight(c,N,vC.a,vW,sh,V,skyLight(vW)*mix(1.,uCrown.z,smoothstep(70.,104.,distance(vW,uCam)))); else { c*=mix(1.,.6,uWet); o=c*(uSunCol*sh*max(dot(N,uSun),0.)+ambient(N)*skyLight(vW)*vC.a); vec3 H=normalize(V+uSun); o+=uSunCol*sh*pow(max(dot(N,H),0.),40.)*uWet*.15; }
+  if(uSnow.x>.02){ float k=smoothstep(.1,.5,uSnow.x)*(leafy>.5?smoothstep(.3,.85,N.y)*mix(.85,.5,uBare):smoothstep(.45,.9,N.y)*.9); c=mix(c,SNOW*(leafy>.5?.95:.8),k); }   /* snow along the tops of boughs and limbs */
+  float sh=shadowAt(vW,leafy>.5?vec3(0):N)*cloudShade(vW); vec3 o; float twig=leafy*uBare*smoothstep(-.03,.05,c.r-c.g);   /* bare twigs take the light as wood */
+  if(twig>.5) o=c*(uSunCol*sh*(max(dot(N,uSun),0.)*.6+.25)+ambient(N)*skyLight(vW)*vC.a); else if(leafy>.5) o=leafLight(c,N,vC.a,vW,sh,V,skyLight(vW)*mix(1.,uCrown.z,smoothstep(70.,104.,distance(vW,uCam)))); else { c*=mix(1.,.6,uWet); o=c*(uSunCol*sh*max(dot(N,uSun),0.)+ambient(N)*skyLight(vW)*vC.a); vec3 H=normalize(V+uSun); o+=uSunCol*sh*pow(max(dot(N,H),0.),40.)*uWet*.15; }
   gl_FragColor=vec4(air(o,vW),a*faded(vFade)); }
 #endif`;
 // pictures of trees: eight sides by three heights of view
@@ -148,13 +167,13 @@ void main(){ vec3 b=iA.xyz+uTile; float sp=iA.w, d=distance(uCam,b), thin=smooth
   vec3 c=b+vec3(0,v.y*S,0); vec3 V=uShadowPass>.5?uSun:normalize(uCam-c); float el=asin(clamp(V.y,-1.,1.)); float e=clamp(floor(el/.5236+.5),0.,2.); vec3 r=normalize(vec3(V.z,0.,-V.x)), u=cross(V,r); if(el<0.){ u=vec3(0,1,0); }
   vec3 p=c+(r*corner.x+u*corner.y)*v.x*S; if(uShadowPass<.5) p+=V*min(v.x*S*.35,d*.1); float az=atan(V.x,V.z)+iB.y; float side=az/.785398, f=mod(floor(side),8.), f2=mod(f+1.,8.); vTurn=smoothstep(.3,.7,fract(side)); vec2 cell=vec2(mod(k,4.),floor(k/4.)); vU=(cell*vec2(8.,3.)+vec2(f,e)+(corner*.49+.5))/vec2(32.,21.); vU2=vU+vec2(f2-f,0.)/32.; if(uShadowPass>.5&&vTurn>.5) vU=vU2; vW=p; vR=c+V*0.; vTint=iB.z; vRot=iB.y; vA=corner; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
 const IFS = FADED + DITHER + /* glsl */`
-varying vec2 vU,vU2,vA; varying vec3 vW,vR; varying float vFade,vTint,vRot,vTurn; uniform sampler2D uCol,uNor;
+varying vec2 vU,vU2,vA; varying vec3 vW,vR; varying float vFade,vTint,vRot,vTurn; uniform sampler2D uCol,uNor; uniform float uBare;
 vec4 pic(sampler2D s){ return vTurn<.01?texture2D(s,vU):vTurn>.99?texture2D(s,vU2):mix(texture2D(s,vU),texture2D(s,vU2),vTurn); }
 #ifdef DEPTH
 void main(){ if(texture2D(uCol,vU).a<.4) discard; gl_FragColor=vec4(1.); }
 #else
 ` + LIGHT + SURF + /* glsl */`
-void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); vec2 z=fwidth(vU)*vec2(4096.,2688.); float lod=clamp(log2(max(z.x,z.y)),0.,4.), th=mix(.5,.3,lod/4.); if(t.a<th*.6) discard; float a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); vec3 c=t.rgb*t.rgb*(.8+.4*vTint); vec3 N=normalize(pic(uNor).rgb*2.-1.); float k=cos(vRot), s=sin(vRot); N.xz=mat2(k,s,-s,k)*N.xz; vec3 V=normalize(uCam-vW);
+void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); t.a=min(1.,t.a*mix(1.,3.2,uBare)); vec2 z=fwidth(vU)*vec2(4096.,2688.); float lod=clamp(log2(max(z.x,z.y)),0.,4.), th=mix(.5,.3,lod/4.); if(t.a<th*.6) discard; float a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); vec3 c=t.rgb*t.rgb*(.8+.4*vTint); vec3 N=normalize(pic(uNor).rgb*2.-1.); float k=cos(vRot), s=sin(vRot); N.xz=mat2(k,s,-s,k)*N.xz; vec3 V=normalize(uCam-vW); if(uSnow.x>.02) c=mix(c,SNOW*.9,smoothstep(.1,.5,uSnow.x)*smoothstep(.25,.8,N.y)*mix(.8,.45,uBare));
   vec3 side=normalize(vec3(V.z,0.,-V.x)), P=side*vA.x+cross(V,side)*vA.y+V*sqrt(max(0.,1.-dot(vA,vA)));   /* where the leaf stands on the crown, whose sunny side shades the rest */
   float ao=mix(.3,1.,smoothstep(-.9,.6,vA.y)); float sh=mix(at2(vW+uSun*(1.5+max(0.,-dot(vW-vR,uSun))),uSun),.8,smoothstep(580.,700.,distance(vW,uCam)))*cloudShade(vR)*mix(uCrown.x,uCrown.y,smoothstep(-.35,.75,dot(P,uSun))); c*=uCrown.w; gl_FragColor=vec4(air(leafLight(c,N,ao,vW,sh,V,vec3(uCrown.z)),vW),a*faded(vFade)); }
 #endif`;
@@ -162,27 +181,32 @@ void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); vec2 z=fwidth(vU)*vec2(409
 export class Trees {
   constructor(renderer, scene, shadowScene, pool) {
     this.scene = scene; this.shadowScene = shadowScene; this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.leafTex = { value: leafSheet().texture() }; this.sheet = new Sheet(4, 4, 4, 1);
-    this.crown = { value: new THREE.Vector4(0.45, 0.55, 0.35, 1.15) }; this.NEAR = 38; this.MID = 105; this.FAR = 2600; this.models = []; const cellOf = (s, v) => s === 6 && v ? 12 : s;
+    this.crown = { value: new THREE.Vector4(0.45, 0.55, 0.35, 1.15) }; this.bare = { value: 0 }; this.season = 'summer'; this.NEAR = 38; this.MID = 105; this.FAR = 2600; this.models = []; const cellOf = (s, v) => s === 6 && v ? 12 : s;
     SPECIES.forEach((name, s) => { for (let v = 0; v < 2; v++) { const f = FORM[name], R = rng(1000 + s * 17 + v * 5), T = grow(f, R, v), uv = this.sheet.uv(cellOf(s, v)), a = new Mesh3(), b = new Mesh3(); wood(a, T, f, 0.009, false); const spray = (M, far) => leaves(M, T, f, uv, rng(5000 + s * 17 + v * 5), Math.round(f.cards * 1.7), f.card * 0.8, Math.round(f.cards * 0.72), 1.5, far); spray(a, false); wood(b, T, f, f.h > 8 ? 0.035 : 0.015, true); spray(b, true); const half = Math.max(T.H * 0.53, T.rad * 1.35 + f.card * 0.5); this.models.push({ geo: [a.geo(), b.geo()], H: T.H, half, mid: T.H * 0.5, r: f.girth }); } });
     for (let v = 0; v < 2; v++) this.models.push({ geo: [rock(31 + v * 7, 5), rock(31 + v * 7, 2)], H: 1, half: 1.4, mid: 0.4, r: 1.0, rock: true });
     this.vars = this.models.map(m => new THREE.Vector4(m.half, m.mid, m.H, 0)); this.capture(renderer);
     this.sets = this.models.map((m, i) => m.geo.map((g, l) => {
       const ig = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) ig.setAttribute(k, g.attributes[k]); ig.setIndex(g.index); const cap = l ? 900 : 160; ig.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.instanceCount = 0;
-      const far = m.rock ? 420 : this.MID, fade = l ? [this.NEAR - 10, this.NEAR - 2, far - 11, far + 2] : [-2, -1, this.NEAR - 2, this.NEAR + 6]; const mat = material({ vs: TVS, fs: TFS, side: m.rock ? THREE.FrontSide : THREE.DoubleSide, a2c: true, uniforms: { uLeaf: this.leafTex, uFade: { value: new THREE.Vector4(...fade) }, uTall: { value: m.H }, uCrown: this.crown, uMode: { value: 0 }, uFlip: { value: l } } });
+      const far = m.rock ? 420 : this.MID, fade = l ? [this.NEAR - 10, this.NEAR - 2, far - 11, far + 2] : [-2, -1, this.NEAR - 2, this.NEAR + 6]; const mat = material({ vs: TVS, fs: TFS, side: m.rock ? THREE.FrontSide : THREE.DoubleSide, a2c: true, uniforms: { uLeaf: this.leafTex, uFade: { value: new THREE.Vector4(...fade) }, uTall: { value: m.H }, uCrown: this.crown, uBare: this.bare, uMode: { value: 0 }, uFlip: { value: l } } });
       const a = new THREE.Mesh(ig, mat.main), b = new THREE.Mesh(ig, mat.shadow); a.frustumCulled = b.frustumCulled = false; b.userData.cascade = c => ig.instanceCount > 0 && (l ? c === 1 || (c === 2 && m.rock) : c < 2); scene.add(a); shadowScene.add(b); return { ig, cap, a, n: 0 };
     }));
-    this.impU = { uCrown: this.crown, uCol: { value: this.col.texture }, uNor: { value: this.nor.texture }, uVar: { value: this.vars }, uFade: { value: new THREE.Vector4(this.MID - 23, this.MID - 11, this.FAR, 0) }, uLeaf: this.leafTex, uTile: { value: new THREE.Vector3() } };
+    this.impU = { uCrown: this.crown, uBare: this.bare, uCol: { value: this.col.texture }, uNor: { value: this.nor.texture }, uVar: { value: this.vars }, uFade: { value: new THREE.Vector4(this.MID - 23, this.MID - 11, this.FAR, 0) }, uLeaf: this.leafTex, uTile: { value: new THREE.Vector3() } };
     this.quad = new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2); this.qi = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1); this.last = new THREE.Vector3(1e9, 0, 0); this.solid = [];
   }
   capture(r) {
     const W = 32 * 128, H = 21 * 128, mk = () => new THREE.WebGLRenderTarget(W, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 }); this.col = mk(); this.nor = mk(); const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(), mode = { value: 1 }, old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha(); U.uWind.value.z = 0; const cams = U.uCam.value.clone(); U.uCam.value.set(0, 0, 0);
-    const mat = material({ vs: TVS, fs: TFS, side: THREE.DoubleSide, depth: false, uniforms: { uLeaf: this.leafTex, uFade: { value: new THREE.Vector4(-2, -1, 1e8, 1e9) }, uTall: { value: 1 }, uCrown: this.crown, uMode: mode, uFlip: { value: 0 } } }).main;
+    const mat = material({ vs: TVS, fs: TFS, side: THREE.DoubleSide, depth: false, uniforms: { uLeaf: this.leafTex, uFade: { value: new THREE.Vector4(-2, -1, 1e8, 1e9) }, uTall: { value: 1 }, uCrown: this.crown, uBare: { value: 0 }, uMode: mode, uFlip: { value: 0 } } }).main;
     for (const [t, m, c] of [[this.col, 1, new THREE.Color(0.3, 0.36, 0.16)], [this.nor, 2, new THREE.Color(0.5, 0.85, 0.5)]]) {
       mode.value = m; r.setRenderTarget(t); t.scissorTest = false; t.viewport.set(0, 0, W, H); t.texture.generateMipmaps = false; r.setRenderTarget(t); r.setClearColor(c, 0); r.clear();
       this.models.slice(0, 24).forEach((M, k) => { const g = new THREE.InstancedBufferGeometry(); for (const a in M.geo[1].attributes) g.setAttribute(a, M.geo[1].attributes[a]); g.setIndex(M.geo[1].index); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([0, 0.5, 0, 0]), 4)); g.instanceCount = 1; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; sc.add(me); cam.left = cam.bottom = -M.half / 0.98; cam.right = cam.top = M.half / 0.98; cam.near = 0.1; cam.far = 200; cam.updateProjectionMatrix();
         for (let e = 0; e < 3; e++) for (let a = 0; a < 8; a++) { const az = a * Math.PI / 4, el = e * Math.PI / 6 + (e === 0 ? 0.06 : 0); cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(80); cam.position.y += M.mid; cam.lookAt(0, M.mid, 0); const x = ((k % 4) * 8 + a) * 128, y = (Math.floor(k / 4) * 3 + e) * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; if (k === 23 && e === 2 && a === 7) t.texture.generateMipmaps = true; r.setRenderTarget(t); r.render(sc, cam); } sc.remove(me); });
       t.scissorTest = false;
     } r.setClearColor(old, oa); U.uCam.value.copy(cams);
+  }
+  // the leaves of another season, and the pictures of the distant trees taken again with them
+  setSeason(season, renderer) {
+    if (season === this.season) return; this.season = season; const old = this.leafTex.value; this.leafTex.value = leafSheet(season).texture(); old.dispose(); this.bare.value = season === 'winter' ? 1 : 0;
+    this.col.dispose(); this.nor.dispose(); this.capture(renderer); this.impU.uCol.value = this.col.texture; this.impU.uNor.value = this.nor.texture;
   }
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; for (const t of this.tiles.values()) if (t.u) this.place(t); this.last.set(1e9, 0, 0); }
   place(t) { t.u.uTile.value.set(t.x - this.ox, 0, t.z - this.oz); t.g.boundingSphere.center.set(t.x - this.ox + 128, t.y, t.z - this.oz + 128); }
