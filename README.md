@@ -2,7 +2,15 @@
 
 Roam is an endless landscape of the English countryside that runs in a web browser. Meadow, woodland, moor, mountain, rivers and lakes are generated from a seed, and the same seed always produces the same world. There are no buildings or other signs of habitation.
 
-It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages serves from this repository, and at <https://markhammond.me/play/roam/>.
+It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages serves from this repository.
+
+<table>
+<tr><td><img src="docs/screenshots/meadow-evening.jpg" alt="A meadow in the evening sun" width="100%"></td><td><img src="docs/screenshots/woodland-stream.jpg" alt="A stream through summer woodland" width="100%"></td></tr>
+<tr><td><img src="docs/screenshots/willow-river.jpg" alt="A weeping willow on a river bank" width="100%"></td><td><img src="docs/screenshots/willow-autumn.jpg" alt="A weeping willow in autumn" width="100%"></td></tr>
+<tr><td><img src="docs/screenshots/woodland-sun.jpg" alt="Sunlight through the trees" width="100%"></td><td><img src="docs/screenshots/bluebells.jpg" alt="Bluebells under birch in spring" width="100%"></td></tr>
+<tr><td><img src="docs/screenshots/river-valley.jpg" alt="A river valley seen from the air" width="100%"></td><td><img src="docs/screenshots/moorland.jpg" alt="Moorland hills" width="100%"></td></tr>
+<tr><td colspan="2"><img src="docs/screenshots/snow-hills.jpg" alt="Snow on the hills in winter" width="100%"></td></tr>
+</table>
 
 ## Running the project
 
@@ -46,10 +54,6 @@ Two British species are modelled: mallard and tufted duck, each with its drake, 
 ## Sounds
 
 `tools/sounds.mjs` generates the recordings with the ElevenLabs sound generation service. An ElevenLabs API key is required, and each recording uses credits.
-
-## Publishing
-
-`publish-site.sh` copies the files that the page requires into the repository of markhammond.me, commits them there and pushes the result, which deploys the site.
 
 ## Tests
 
