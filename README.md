@@ -2,7 +2,7 @@
 
 Roam is an endless landscape of the English countryside that runs in a web browser. Meadow, woodland, moor, mountain, rivers and lakes are generated from a seed, and the same seed always produces the same world. There are no buildings or other signs of habitation.
 
-The published copy is at <https://markhammond.me/play/roam/>.
+It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages serves from this repository, and at <https://markhammond.me/play/roam/>.
 
 ## Running the project
 
@@ -57,4 +57,19 @@ The scripts in `tests/` run the page in headless Chrome. `shot.mjs` takes pictur
 
 ## Credits
 
-The water surface is adapted from Sierra Water by Rehan, the clouds follow Cloud Lab by Lovis Odin, and the grass follows Horizon Grass by SuddleMercury. Drawing is done with three.js. All four are used under the MIT licence. The loading screen is set in Marcellus, under the SIL Open Font Licence. The texts are in `licenses/`.
+Roam uses or follows the work of others, as listed below. The licence texts are in `licenses/`.
+
+| Work | Author | Licence | Use in Roam |
+|---|---|---|---|
+| [three.js](https://threejs.org) r160 | three.js authors | MIT (`licenses/three-MIT.txt`) | Drawing. The copy in `vendor/` is unchanged and keeps its licence notice. |
+| [Sierra Water](https://patch.gg/rehan/sierra-water) | Rehan and Sierra Water contributors | MIT (`licenses/sierra-water-MIT.txt`) | The water's surface texture and optics in `js/water-surface.js` are adapted from it, and the loss of light with depth in `js/water.js` follows it. |
+| [Cloud Lab](https://github.com/lovisdotio/cloud-lab) | Lovis Odin | MIT (`licenses/cloud-lab-MIT.txt`) | The clouds in `js/sky.js` are shaped and lit after it. `assets/cloud-cells.dat` is its noise volume (`engine/cells.dat`), unchanged. |
+| [Horizon Grass](https://github.com/SuddleMercury/horizon-grass) | SuddleMercury (Daniel) | MIT (`licenses/horizon-grass-MIT.txt`) | The bending and wind of the grass blades in `js/ground.js` follow its method, and so does the test there that leaves out what the hills hide. |
+| [Marcellus](https://fonts.google.com/specimen/Marcellus) | Brian J. Bonislawsky (Astigmatic) | SIL Open Font Licence 1.1 (`licenses/marcellus-OFL.txt`) | The type of the loading screen, in `assets/fonts/`. |
+| [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) | Project Nayuki | Not applicable | The QR encoder in `js/share.js` was written after its account of the method. None of its code is used. |
+
+Every recording in `sounds/` was made by Mark Hammond with the [ElevenLabs](https://elevenlabs.io) sound generator (see Sounds above), and is published under this project's licence. None is taken from another project or library of recordings.
+
+## Licence
+
+Roam is published under the MIT licence (`LICENSE`), which covers the program, its documentation and its sounds. The works listed under Credits remain under their own licences.
