@@ -28,7 +28,9 @@ export class Weather {
   update(dt, hour, sunY, origin, quick) {                 // dt in hours of the world
     this.hours += dt; if (!this.manual && this.hours > this.end) this.pick(); const t = { ...KINDS[this.manual || this.kind].v }, n = this.now, H = this.hours;
     if (t.heap > 0.5 && !t.showers && !t.thunder) t.cover *= 0.62 + 0.5 * smooth(8, 14, hour) * (1 - 0.55 * smooth(17, 21, hour));   // heaps grow with the warmth of the day
-    if (!this.manual || this.manual === 'mist') { const calm = 1 - smooth(0.1, 0.35, t.wind), dawn = smooth(1, 5, hour) * (1 - smooth(6.5, 9.5, hour)); t.mist = Math.max(t.mist * (this.kind === 'mist' || this.manual ? 1 : 1), calm * dawn * 0.8 * (1 - t.cover * 0.6)); }
+    // the hours of sunshine since the sun rose; the morning mist lifts within the first of them, unless mist was chosen
+    const h24 = ((hour % 24) + 24) % 24; this.lit = sunY < -0.02 ? 0 : quick || this.lit === undefined ? (h24 < 13 ? Math.asin(clamp(sunY, 0, 1)) / 0.15 : 9) : this.lit + dt * (1 - 0.6 * this.now.cover);   /* when the clock is set, the sun climbs some 0.15 of a radian an hour after it rises */ const burn = 1 - smooth(0.1, 0.8, this.lit);
+    if (!this.manual || this.manual === 'mist') { const calm = 1 - smooth(0.1, 0.35, t.wind), dawn = smooth(1, 5, h24) * (h24 < 13 ? 1 : 0) * burn; if (!this.manual && this.kind === 'mist') t.mist *= 0.15 + 0.85 * burn; t.mist = Math.max(t.mist, calm * dawn * 0.8 * (1 - t.cover * 0.6)); }
     if (t.showers) { const s = smooth(0.02, 0.4, gnoise(H / 0.9, 5.5, 703) + 0.15); t.rain = 0.72 * s; t.cover = lerp(0.4, 0.82, s); t.wind *= 0.75 + 0.5 * s; t.dark = 0.75 * s; }
     const k = quick ? 1 : 1 - Math.exp(-dt / 0.45); for (const q in t) n[q] += (t[q] - n[q]) * (q === 'rain' ? Math.min(1, k * 1.8) : k); n.rainNow = n.rain * smooth(0.45, 0.8, n.cover) * (0.8 + 0.35 * gnoise(H * 5, 1, 704)); if (n.rainNow < 0.012) n.rainNow = 0;
     // the warmth of the air, which decides whether what falls is rain or snow, and whether snow lies, water freezes and frost forms
@@ -42,10 +44,10 @@ export class Weather {
     { const sunny = Math.max(0, sunY) * (1 - 0.7 * n.cover), melt = Math.max(0, temp - 0.5) * 0.03 * (1 + 2 * sunny) + rain * 0.5;
       this.snow = clamp(this.snow + dt * (n.snowNow * 0.8 - melt), 0, 1); this.ice = clamp(this.ice + dt * (temp < 0 ? 0.22 * (0.4 - temp) : -0.06 * temp), 0, 1); const fr = smooth(2, -1.5, temp) * (1 - 0.75 * n.cover) * (1 - smooth(0.05, 0.4, sunny)); this.frost = quick ? fr : to(this.frost, fr, fr > this.frost ? 0.5 : 1.5);   /* frost lingers a while after the sun is up */
       // on a clear, still, cool night the ground cools below the air: dew settles on the grass, and mist gathers in the hollows
-      // and over the marshes and still water. The morning sun dries the dew and lifts the mist.
+      // and over the marshes and still water. The morning sun dries the dew and lifts the mist within an hour.
       const clear = 1 - 0.85 * n.cover, still = 1 - smooth(0.12, 0.42, n.wind), cool = smooth(15, 6, temp), dry_ = 1 - smooth(0.06, 0.4, sunny), fall = n.rainNow > 0.02 ? 0 : 1;
       const dw = cool * clear * dry_ * fall * (0.35 + 0.65 * still) * (1 - 0.8 * smooth(0, -2.5, temp)); this.dew = quick ? dw : to(this.dew, dw, dw > this.dew ? 1.2 : 0.7);
-      const lm = Math.max(cool * clear * still * dry_, smooth(0.3, 0.8, n.mist) * 0.8 * (1 - smooth(0.25, 0.6, sunny))) * fall; this.low = quick ? lm : to(this.low, lm, lm > this.low ? 1.5 : 0.6); }
+      const lm = Math.max(cool * clear * still * dry_, smooth(0.3, 0.8, n.mist) * 0.8 * (1 - smooth(0.25, 0.6, sunny))) * fall * (this.manual === 'mist' ? 1 : burn); this.low = quick ? lm : to(this.low, lm, lm > this.low ? 1.5 : burn < 1 ? 0.2 : 0.6); }
     n.bow = this.bow; this.origin = origin;
   }
   frame(real, uni) {                                      // what runs in the visitor's own seconds
