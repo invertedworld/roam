@@ -1,7 +1,7 @@
 /* The attract mode. After a minute in which no one touches the controls, the camera glides through the land by itself,
    from one scene to the next, each in its own weather and light. A scene ends in a dissolve: its last picture is held
-   and drawn slowly closer while the next is made, and then fades into it. The first key, touch or movement of the mouse
-   dissolves back to the place, the view, the hour and the weather that were left. Shift+Tab starts it at once. */
+   and drawn slowly closer while the next is made, and then fades into it. A key, a click or a touch dissolves
+   back to the place, the view, the hour and the weather that were left. Shift+Tab starts it at once. */
 import { clamp, lerp, smooth } from './util.js';
 const IDLE = 60000, FADE = 2.6;
 // weathers for the scenes, each with the hours that suit it
@@ -14,7 +14,7 @@ const yawOf = (x, z) => Math.atan2(-x, -z);                // the bearing whose 
    paused(), setPaused(on), onChange(on) } */
 export function createAttract(o) {
   const el = document.createElement('canvas'); el.id = 'attract'; document.body.append(el); const g = el.getContext('2d');
-  const kinds = [], skies = []; let on = false, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, moved = 0, prev = null, ahead = false;
+  const kinds = [], skies = []; let on = false, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false;
   const H = (x, z) => o.ground.heightAt(x, z), wood = (x, z) => o.ground.coverAt(x, z)?.wood ?? 0;
   const later = f => (queue = queue.then(f).catch(e => console.warn('attract', e)));
   const frame = () => new Promise(r => { grab = r; });
@@ -79,11 +79,11 @@ export function createAttract(o) {
     if (!ahead && shot.t > shot.dur - 0.5) { ahead = true; next(); }
   }
 
-  // every key, touch and movement of the mouse is watched; while the mode runs, the one that ends it goes no further
+  // every key, click, touch and movement of the mouse is watched; while the mode runs, none of them reaches the game
   const end = e => { if (!on) return false; if (!leaving) stop(); e.preventDefault?.(); e.stopImmediatePropagation(); return true; };
   addEventListener('keydown', e => { last = performance.now(); if (end(e)) return; if (e.code === 'Tab' && e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && o.allowed()) { e.preventDefault(); e.stopImmediatePropagation(); start(); } }, true);
-  addEventListener('mousemove', e => { last = performance.now(); if (!on) { moved = 0; return; } moved += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0); if (moved > 6) end(e); else e.stopImmediatePropagation(); }, true);
-  for (const t of ['pointerdown', 'wheel', 'touchstart']) addEventListener(t, e => { last = performance.now(); end(e); }, { capture: true, passive: false });
+  for (const t of ['mousemove', 'wheel', 'pointerup', 'mouseup', 'click']) addEventListener(t, e => { last = performance.now(); if (on) { if (t === 'wheel') e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });   // these alone do not end it
+  for (const t of ['pointerdown', 'touchstart']) addEventListener(t, e => { last = performance.now(); end(e); }, { capture: true, passive: false });
   addEventListener('keyup', e => { if (on) e.stopImmediatePropagation(); }, true);
   addEventListener('pointermove', () => { if (!on) last = performance.now(); }, true);   // a finger held on the stick counts as use
   setInterval(() => { if (!on && !document.hidden && performance.now() - last > IDLE && o.allowed()) start(); }, 1000);
