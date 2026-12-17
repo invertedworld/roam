@@ -17,8 +17,9 @@ void main(){
   float part=1.-on/max(all,1e-3), open_=smoothstep(0.,.15,uCloud.x), here=mix(1.,under(uCam+v*min(L,40.)),open_), near=(1.-exp(-haze*on*2.4))*here*mix(.1,1.,smoothstep(.04,.45,part));
   // under broken cloud
   float far=0.; if(uCloud.x>.04&&uCloud.x<.97&&D>200.){ float T=min(D,6500.); if(v.y>.01) T=min(T,uCloud.z/v.y); float s=0., s2=0.; for(int i=0;i<9;i++){ float k=(float(i)+n)/9., e=under(uCam+v*T*k); s+=e; s2+=e*e; } s/=9.; far=s*(1.-exp(-T*(.00016+uHaze*2.)))*smoothstep(.02,.3,1.-s); }
-  // beams that fan out from the gaps round the sun
-  float beam=0.; if(uSunAt.z>.001&&mu>.3) beam=texture2D(uBeam,vUv).r*mix(1.,.15,smoothstep(.5,1.,texture2D(uOpen,vec2(.5)).r))*uSunAt.z*here*(z>uNF.y*.9?.25:1.)*pow(max(mu,0.),5.);
+  // beams that fan out from the gaps round the sun; in front of the land only as far as the air before it is in sunlight,
+  // so that a hill or a wood in its own shadow does not glow with the beams of the sky behind it
+  float beam=0.; if(uSunAt.z>.001&&mu>.3) beam=texture2D(uBeam,vUv).r*mix(1.,.15,smoothstep(.5,1.,texture2D(uOpen,vec2(.5)).r))*uSunAt.z*here*(z>uNF.y*.9?.25:smoothstep(.01,.12,1.-part))*pow(max(mu,0.),5.);
   gl_FragColor=vec4(sqrt(clamp((beam*1.5*(.7+min(haze*20.,.6))+near*(P+.012)*.95+far*(P*.8+.01)*.6)*mix(1.25,.75,clamp(uSun.y,0.,1.)),0.,1.)),0.,0.,1.);
 }`;
 /* How much of the sky within a little way of the sun is open. Beams are strongest where it is partly hidden, as by the edge
