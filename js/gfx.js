@@ -23,7 +23,7 @@ export const U = {
   uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCirrus: { value: 0.3 },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },
-  uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) },   // spring, autumn, winter; snow lying, ice, frost, snow falling
+  uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) }, uDamp: { value: new THREE.Vector4() },   // spring, autumn, winter; snow lying, ice, frost, snow falling; dew, low mist
 };
 
 export const NOISE = /* glsl */`
@@ -57,7 +57,7 @@ vec2 skyUV(vec3 d){ d.y=max(d.y,.0); d/=abs(d.x)+d.y+abs(d.z)+1e-5; return vec2(
 uniform sampler2D uPano,uPanoOld; uniform float uPanoMix;
 vec3 skyAt(vec3 d,float lod){ vec2 q=skyUV(d); return mix(textureLod(uPanoOld,q,lod).rgb,textureLod(uPano,q,lod).rgb,uPanoMix); }
 `;
-export const SEASON = /* glsl */`uniform vec4 uSeason,uSnow;
+export const SEASON = /* glsl */`uniform vec4 uSeason,uSnow,uDamp;
 `;
 export const LIGHT = NOISE + CLOUD + DIR + /* glsl */`
 precision highp sampler2DShadow;

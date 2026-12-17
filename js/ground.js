@@ -58,6 +58,7 @@ void main(){
   vec3 R=c; if(pud>.01){ N=normalize(mix(N,vec3(0,1,0),pud*.95)); if(uRain>.02&&D<30.){ vec2 q=p*3.5, i=floor(q); vec2 h=h22(mod(i,512.)+floor(uTime*1.7+h12(i))*3.1); float t=fract(uTime*1.7+h12(i)), r=length(q-i-.3-.4*h), w=sin((r-t*.45)*42.)*exp(-abs(r-t*.45)*16.)*(1.-t)*step(h.x,uRain); N.xz+=normalize(q-i-.3-.4*h+1e-4)*w*.35*pud; N=normalize(N); } c=mix(c,c*.42,pud); gloss=mix(gloss,.97,pud); }
   // hoar frost on the turf, and snow where the ground is flat enough to hold it, thinner under trees and on bare rock faces
   if(uSnow.z>.01){ float f=uSnow.z*(1.-wood*.7)*(1.-earth*.5)*smoothstep(.3,.6,n3.g*.5+n2.r*.5+uSnow.z*.4); c=mix(c,vec3(.5,.54,.58)*(.85+.3*fine),f*.75); }
+  if(uDamp.x>.01){ float d=uDamp.x*(1.-earth*.8)*(1.-wood*.6)*(1.-he*.4); c=mix(c,c*.8+vec3(.035,.045,.055),d*.7); gloss=mix(gloss,.34,d*.6); }   /* dew: a grey sheen over the turf */
   if(uSnow.x>.01){ float s=snowOn(vW,vN.y*1.1-.12)*(1.-wood*.45*(1.-canopy)); s*=1.-smoothstep(.0,.5,pud)*.7; c=mix(c,SNOW*(.88+.12*fine+.08*(n2.r-.5)),s); N=normalize(mix(N,normalize(vN+vec3(n3.r-.5,0.,n3.g-.5)*.08),s)); gloss=mix(gloss,.25,s); pud*=1.-s; }
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(reflect(-V,N),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
@@ -82,13 +83,16 @@ void main(){
   float sw=sin(dot(p,uWind.xy)*.32-uTime*2.4+r*2.)*.5+.5, fl=sin(uTime*7.+r*40.+dot(p,vec2(1.7,1.3))); vec2 bend=dir*(.3+.45*fract(r*53.1))+uWind.xy*uWind.z*(.1+.28*sw+1.05*gu)+vec2(-dir.y,dir.x)*fl*uWind.z*.07; vec2 av=p-uCam.xz; float press=exp(-dot(av,av)*3.2)*step(uCam.y-f.x,2.4); bend+=av/(length(av)+.05)*press*1.9; float lean=clamp(length(bend),.001,1.45); vec2 bd=normalize(bend+1e-4); float wd=uLayer.y*(1.-.45*moor)*(1.+.25*seed)*step(.002,H);
   vec3 q=vec3(p.x,f.x-.015,p.y); q.xz+=bd*H*(1.-cos(lean*t))/lean; q.y+=H*sin(lean*t)/lean; vec2 side=vec2(-dir.y,dir.x); vec3 vv=normalize(uCam-q); float turn=abs(dot(normalize(vec2(vv.x,vv.z)),side)); q.xz+=side*vert.x*wd*(1.+.6*turn*step(6.,d));
   vec3 bn=normalize(vec3(dir.x,.35,dir.y)*sign(dot(dir,vv.xz)+.001)); vN=normalize(mix(n,bn,.32*(1.-smoothstep(10.,45.,d)))+vec3(0,.25,0)); vW=q; vT=t; vG=gu*min(uWind.z,1.);
-  vec3 c=grassCol(p,clamp(.2+f.w*.95,0.,1.),moor,0.); c*=.8+.5*fract(r*7.7); c=mix(c,vec3(.33,.29,.15),seed*smoothstep(.55,.9,t)); c=mix(c,vec3(.3,.26,.12),step(.86,fract(r*37.))*.6); c=mix(c,vec3(.55,.58,.62),uSnow.z*.6*smoothstep(.3,1.,t)); c=mix(c,vec3(.82,.84,.88),smoothstep(.2,.8,uSnow.x)*t*t*.6); vC=c*mix(mix(.34,1.,smoothstep(15.,70.,d)),1.22,t); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
+  vec3 c=grassCol(p,clamp(.2+f.w*.95,0.,1.),moor,0.); c*=.8+.5*fract(r*7.7); c=mix(c,vec3(.33,.29,.15),seed*smoothstep(.55,.9,t)); c=mix(c,vec3(.3,.26,.12),step(.86,fract(r*37.))*.6); c=mix(c,vec3(.55,.58,.62),uSnow.z*.6*smoothstep(.3,1.,t)); c=mix(c,c*.78+vec3(.045,.055,.065),uDamp.x*.6*smoothstep(.2,1.,t)); c=mix(c,vec3(.82,.84,.88),smoothstep(.2,.8,uSnow.x)*t*t*.6); vC=c*mix(mix(.34,1.,smoothstep(15.,70.,d)),1.22,t); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
 }`;
 function NOISEWIND() { return 'uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam;\n' + SEASON + WIND; }
 const GFS = /* glsl */`
 centroid varying vec3 vW,vN,vC; centroid varying float vT,vG;
 ` + LIGHT + /* glsl */`
-void main(){ vec3 N=normalize(vN), V=normalize(uCam-vW); float s=shadowAt(vW,vec3(0,1,0))*cloudShade(vW), nl=max(dot(N,uSun),0.), back=pow(max(dot(-V,uSun),0.),4.)*vT; vec3 c=vC*mix(1.,.78,uWet); vec3 o=c*(uSunCol*s*(nl*.9+.1+back*1.1*vec3(1.1,1.2,.5))+ambient(N)*skyLight(vW)*mix(.55,1.,vT)); vec3 H=normalize(V+uSun); o+=uSunCol*s*pow(max(dot(N,H),0.),24.)*(.018+.09*uWet)*vT; o+=c*vG*vT*vT*(uSunCol*s*.22+.1*skyAt(vec3(0,1,0),8.)); gl_FragColor=vec4(air(o,vW),1.); }`;
+void main(){ vec3 N=normalize(vN), V=normalize(uCam-vW); float s=shadowAt(vW,vec3(0,1,0))*cloudShade(vW), nl=max(dot(N,uSun),0.), back=pow(max(dot(-V,uSun),0.),4.)*vT; vec3 c=vC*mix(1.,.78,uWet); vec3 o=c*(uSunCol*s*(nl*.9+.1+back*1.1*vec3(1.1,1.2,.5))+ambient(N)*skyLight(vW)*mix(.55,1.,vT)); vec3 H=normalize(V+uSun); o+=uSunCol*s*pow(max(dot(N,H),0.),24.)*(.018+.09*uWet)*vT; o+=c*vG*vT*vT*(uSunCol*s*.22+.1*skyAt(vec3(0,1,0),8.));
+  // dew: the wet blades take the sky's light, and drops on them catch the sun, most of all when one looks towards it
+  if(uDamp.x>.01){ float fr=pow(1.-abs(dot(N,V)),3.); o+=skyAt(reflect(-V,N),4.)*uDamp.x*(.05+.25*fr)*vT; float g=fract(sin(dot(floor(vW*vec3(70.,55.,70.)),vec3(12.99,78.23,37.71)))*43758.55), near=1.-smoothstep(6.,30.,distance(uCam,vW)); o+=uSunCol*s*step(1.-.07*uDamp.x,g)*(pow(max(dot(N,H),0.),6.)*.8+back*3.)*near*vT*smoothstep(.15,.9,dot(uSunCol,vec3(.33)))*2.5; }
+  gl_FragColor=vec4(air(o,vW),1.); }`;
 
 function bladeGeometry(n, joints, seed) {
   const per = joints * 2 + 1, b = new Float32Array(n * per * 4), v = new Float32Array(n * per * 3), idx = []; let s = seed; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
