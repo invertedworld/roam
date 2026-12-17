@@ -17,6 +17,7 @@ import { Sound } from './sound.js';
 import { createPhoto } from '../photo/camera.js';
 import { createShare, decodeScene } from './share.js';
 import * as travel from './travel.js';
+import { createAttract } from './attract.js';
 
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), store = { get: (k, d) => { try { const v = localStorage.getItem('albion.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('albion.' + k, JSON.stringify(v)); } catch {} } };
 // a shared scene carries its seed, so it is read before anything is made
@@ -106,10 +107,13 @@ const photo = createPhoto({ renderer, scene, camera, canvas: cv, origin: origin3
     await grown.catch(() => {}); if (p.seed !== seed) { travel.leave(pic, fov, aspect); store.set('state.' + p.seed, p); location.search = '?seed=' + encodeURIComponent(p.seed); return true; }
     try { await travel.show(pic.toDataURL('image/jpeg', 0.9), fov, aspect).im.decode(); } catch { /* shown all the same */ } arriveAt(p); return 'here';
   } });
-async function arriveAt(p) {
-    if (photo.on) photo.api.exit(); Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, fly: p.fly, vx: 0, vy: 0, vz: 0, zoom: 1 }); hour = p.hour; weather.load(JSON.parse(JSON.stringify(p.weather))); $('wx').value = weather.manual || ''; ready = false; origin(); const h = await built(); if (!me.fly && h !== null) me.y = h; ready = true; last = performance.now(); sky.set(weather.now, hour); sky.row = 0; sky.warm = false; sky.step(true); sky.step(true); eyeNew = 3; still = 0; requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov)));
+async function arriveAt(p, quiet) {
+    if (photo.on) photo.api.exit(); Object.assign(me, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, fly: p.fly, vx: 0, vy: 0, vz: 0, zoom: 1 }); hour = p.hour; weather.load(JSON.parse(JSON.stringify(p.weather))); $('wx').value = weather.manual || ''; ready = false; origin(); const h = await built(); if (!me.fly && h !== null) me.y = h; ready = true; last = performance.now(); sky.set(weather.now, hour); sky.row = 0; sky.warm = false; sky.step(true); sky.step(true); eyeNew = 3; still = 0; if (!quiet) requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov)));
 }
 const share = createShare({ sceneOf: place, allowed: () => ready && $('panel').hidden && !photo.api.studio.isOpen && !travel.going(), opened: () => { for (const k in key) key[k] = false; } });
+
+const attract = createAttract({ me, ground, place, arrive: p => arriveAt(p, true), setHour, setWeather, paused: () => paused, setPaused: v => { paused = v; $('pause').setAttribute('aria-pressed', paused); },
+  allowed: () => ready && $('panel').hidden && $('share').hidden && !photo.on && !photo.api.studio.isOpen && !travel.going() });
 
 /* ---------- the frame ---------- */
 let still = 0, resized = false, hold = 0, last = performance.now(), gust = 0, frames = 0, fps = 60, slow = 0, shown = 0; const dir = new THREE.Vector3(), eye = new THREE.Vector3();
@@ -127,9 +131,9 @@ function view(dt, gy) {
 }
 let hear = null, hearT = 0; function listen(dt) { hearT -= dt; if (hearT < 0) { hearT = 0.3; const c = ground.coverAt(me.x, me.z) || { wood: 0, moor: 0 }; let near = 0; for (const t of trees.solid) if (t[4] === 9 && Math.hypot(t[0] - me.x, t[1] - me.z) < 25) near++; hear = { trees: clamp(near / 14, 0, 1), moor: c.moor, water: water.nearest(me.x, me.z), falls: water.fallsNear(me.x, me.z), shore: water.shore(me.x, me.z) }; } gust += (Math.sin(U.uTime.value * 0.31) * 0.3 + Math.sin(U.uTime.value * 0.83 + 2) * 0.25 + 0.5 - gust) * Math.min(1, dt * 1.5); const n = weather.now; sound.update(dt, { wind: n.wind, gust, rain: n.rainNow, ...hear, hour, sunY: sky.sun.y, flocks: birds.flocks, bee: insects.near < 6 ? 0.5 / (1 + insects.near * insects.near * 0.8) : 0, beePan: insects.beeAt ? Math.sin(Math.atan2(insects.beeAt[0], -insects.beeAt[1]) + me.yaw) * 0.8 : 0, yaw: me.yaw, flood: weather.flood, high: smooth(10, 120, me.y - (ground.heightAt(me.x, me.z) ?? me.y)), x: me.x, y: me.y, z: me.z }); for (const q of [birds.calls, ducks.calls]) { for (const c of q) sound.call(c.what, c.x - me.x, c.y - me.y, c.z - me.z, me.yaw); q.length = 0; } for (const s of weather.strikes) { sound.thunder(s.far); } weather.strikes.length = 0; }
 function frame(now) {
-  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!ready) return; if (resized) { resized = false; resize(); } walk(dt); draw(dt); listen(dt); fps += (1 / Math.max(dt, 0.001) - fps) * 0.05; frames++;
+  requestAnimationFrame(frame); if (document.hidden) { last = now; return; } const dt = Math.min(0.1, (now - last) / 1000); last = now; if (!ready) return; if (resized) { resized = false; resize(); } if (attract.on) attract.step(dt); else walk(dt); draw(dt); attract.after(renderer.domElement); listen(dt); fps += (1 / Math.max(dt, 0.001) - fps) * 0.05; frames++;
   if (!q.has('test') && frames > 240 && frames % 45 === 0) { if (fps < 38 && auto > 0.55) { auto = Math.max(0.55, auto * 0.88); resized = true; hold = frames + 1800; } else if (fps > 57 && auto < 1 && frames > hold) { if (++slow > 12) { auto = Math.min(1, auto * 1.06); resized = true; slow = 0; } } }
-  if (frames % 15 === 0) { if (!$('perf').hidden) $('perf').textContent = `${fps.toFixed(0)} frames a second\n${size.x} × ${size.y}\n${(renderer.info.render.triangles / 1e6).toFixed(2)} M triangles\n${renderer.info.render.calls} draw calls\n${pool.jobs.length} jobs waiting\n${weather.label()}, ${clock()}`; if (!$('panel').hidden && document.activeElement !== $('time')) { $('time').value = hour; } $('timeV').textContent = clock(); } if (now - shown > 4000) { shown = now; if (!q.has('test')) store.set('state.' + seed, { x: me.x, z: me.z, y: me.y, yaw: me.yaw, fly: me.fly, hour, weather: weather.save() }); }
+  if (frames % 15 === 0) { if (!$('perf').hidden) $('perf').textContent = `${fps.toFixed(0)} frames a second\n${size.x} × ${size.y}\n${(renderer.info.render.triangles / 1e6).toFixed(2)} M triangles\n${renderer.info.render.calls} draw calls\n${pool.jobs.length} jobs waiting\n${weather.label()}, ${clock()}`; if (!$('panel').hidden && document.activeElement !== $('time')) { $('time').value = hour; } $('timeV').textContent = clock(); } if (now - shown > 4000 && !attract.on) { shown = now; if (!q.has('test')) store.set('state.' + seed, { x: me.x, z: me.z, y: me.y, yaw: me.yaw, fly: me.fly, hour, weather: weather.save() }); }
 }
 async function begin() {
   // the bar follows the work: the tiles of land that are made, then the pieces of ground, water and wood cut from them
@@ -147,5 +151,5 @@ async function begin() {
   }
   me.y = me.fly ? (old ? old.y : h + me.y) : h; plants.update(me.x, me.y + 1.6, me.z, 1, new THREE.Vector3(0, 0, -1)); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (shared) history.replaceState(null, '', '?seed=' + encodeURIComponent(seed)); requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov)));
 }
-window.__albion = { rays, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
+window.__albion = { rays, attract, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
 requestAnimationFrame(frame); begin();
