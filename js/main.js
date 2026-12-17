@@ -121,7 +121,7 @@ async function arriveAt(p, quiet) {
 }
 const share = createShare({ sceneOf: place, allowed: () => ready && $('panel').hidden && !photo.api.studio.isOpen && !travel.going(), opened: () => { for (const k in key) key[k] = false; } });
 
-const attract = createAttract({ me, ground, place, seasons: SEASONS, arrive: p => arriveAt(p, true), setHour, setWeather, paused: () => paused, setPaused: v => { paused = v; $('pause').setAttribute('aria-pressed', paused); },
+const attract = createAttract({ me, ground, pool, dec: DEC, place, seasons: SEASONS, arrive: p => arriveAt(p, true), setHour, setWeather, paused: () => paused, setPaused: v => { paused = v; $('pause').setAttribute('aria-pressed', paused); },
   allowed: () => ready && $('panel').hidden && $('share').hidden && !photo.on && !photo.api.studio.isOpen && !travel.going() });
 
 /* ---------- the frame ---------- */

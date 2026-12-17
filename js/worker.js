@@ -14,5 +14,8 @@ onmessage = e => {
   else if (m.t === 'none') r = 0;
   else if (m.t === 'start') r = L.findStart(m.tx, m.tz);
   else if (m.t === 'probe') r = L.probe(m.x, m.z);
+  else if (m.t === 'line') { r = L.line(m.p); move = [r.buffer]; }
+  else if (m.t === 'scout') { r = L.scout(m.p); move = [r.buffer]; }
+  else if (m.t === 'brook') { r = L.brook(m.x, m.z, m.r); if (r) move = [r.buffer]; }
   postMessage({ id: m.id, r }, move);
 };

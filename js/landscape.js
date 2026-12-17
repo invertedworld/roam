@@ -309,6 +309,41 @@ export function plants(x0, z0) {
   });
   return new Float32Array(out);
 }
+// the height of the ground, or of a lake's water, and the woodland, at each of a line of points (x, z, x, z ...): for the camera of the attract mode
+export function line(p) {
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+  const R = new Region(x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 2, 16), o = {}, out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 2) { R.at(p[i], p[i + 1], o); out[i] = lakeAt(p[i], p[i + 1]) > 0.3 ? Math.max(o.h, LK.level) : o.h; out[i + 1] = o.wood; }
+  return out;
+}
+// for the attract mode: at each of a line of points (x, z, x, z ...) the height, woodland, moorland, rock and slope
+export function scout(p) {
+  let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+  const R = new Region(x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 2, 16), o = {}, n = p.length / 2, out = new Float32Array(n * 5);
+  for (let i = 0; i < n; i++) { R.at(p[i * 2], p[i * 2 + 1], o); out.set([lakeAt(p[i * 2], p[i * 2 + 1]) > 0.3 ? Math.max(o.h, LK.level) : o.h, o.wood, o.moor, o.rock, o.slope], i * 5); }
+  return out;
+}
+// for the attract mode: a stream through a wood within r of (x, z), followed downstream for some way (x, z, level ...); or null
+export function brook(x, z, r, len = 130) {
+  const key = (a, b) => Math.round(a * 4) + ',' + Math.round(b * 4), from = new Map(), some = [];
+  for (const t of tiles.values()) { const g = t.segs; for (let q = 0; q < g.length; q += SEG) { if (g[q + 9] < STREAM_A || g[q + 9] >= 5e7) continue; from.set(key(g[q], g[q + 1]), [t, q]); if (Math.abs(g[q] - x) < r && Math.abs(g[q + 1] - z) < r && Math.min(g[q + 3], g[q + 7]) > 0.55 && Math.max(g[q + 3], g[q + 7]) < 2.6) some.push([t, q]); } }
+  if (!some.length) return null; const R = new Region(x - r - len, z - r - len, 2 * (r + len), 16), o = {}, made = new Map();
+  const open = pts => {                                   // no trunk or stone within a little way of the water's line
+    for (let i = 0; i < pts.length; i += 3) { const ti = Math.floor(pts[i] / TREE_TILE), tj = Math.floor(pts[i + 1] / TREE_TILE), k = ti + ',' + tj; if (!made.has(k)) made.set(k, trees(ti * TREE_TILE, tj * TREE_TILE)); }
+    for (const [k, a] of made) { const [ti, tj] = k.split(',').map(Number); for (let q = 0; q < a.length; q += TREE_N) { const tx = ti * TREE_TILE + a[q], tz = tj * TREE_TILE + a[q + 2]; for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i] - tx) < 2.4 && Math.abs(pts[i + 1] - tz) < 2.4 && Math.hypot(pts[i] - tx, pts[i + 1] - tz) < 2.4) return false; } }
+    return true;
+  };
+  for (let k = 0; k < 160 && some.length; k++) {
+    const [t0, q0] = some.splice(Math.floor(Math.random() * some.length), 1)[0], pts = [t0.segs[q0], t0.segs[q0 + 1], streamLevel(t0, t0.segs[q0], t0.segs[q0 + 1], t0.segs[q0 + 2])]; let t = t0, q = q0, run = 0, wood = 0, low = 1, n = 0, ok = true;
+    while (run < len) {
+      const g = t.segs, bx = g[q + 4], bz = g[q + 5]; run += Math.hypot(bx - pts[pts.length - 3], bz - pts[pts.length - 2]); pts.push(bx, bz, streamLevel(t, bx, bz, g[q + 6]));
+      if (pts.length % 15 === 0) { R.at(bx, bz, o); wood += o.wood; low = Math.min(low, o.wood); n++; if (lakeAt(bx, bz) > 0.2 || o.fall > 0.1) { ok = false; break; } }
+      const nx = from.get(key(bx, bz)); if (!nx) { ok = false; break; } [t, q] = nx;
+    }
+    if (ok && n && wood / n > 0.4 && low > 0.15 && open(pts)) return new Float32Array(pts);
+  }
+  return null;
+}
 // one point, for finding a place to stand
 export function probe(x, z) { const o = new Region(x - 1, z - 1, 2, 0.5).at(x, z, {}); return o; }
 // open ground beside a path with a stream near and a view: where a visitor first stands
