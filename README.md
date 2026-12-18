@@ -4,6 +4,14 @@ Roam is an endless landscape of the English countryside that runs in a web brows
 
 It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages serves from this repository.
 
+## System requirements
+
+- A browser that supports WebGL 2, such as a current version of Chrome, Edge, Firefox or Safari, with hardware acceleration turned on.
+- A separate graphics card, or an Apple M-series processor, for the full resolution and detail. Graphics built into the processor, and phones, run at a lower resolution and level of detail.
+- A processor with four or more cores is recommended. The landscape is generated in worker threads, two fewer than the number of cores, with no fewer than two and no more than ten.
+
+At the start Roam reads the name of the graphics processor, where the browser reveals it. On built-in graphics it begins at a lower resolution, ground detail and shadow resolution; where the browser draws in software it begins lower still. On the first visit to such a machine a message reports the change. While Roam runs, the resolution is lowered whenever the frame rate falls below 38 frames a second, and the ground detail after it if the rate falls below 30. Both may be set by hand in the settings panel (H), and a frame-rate readout is shown with O.
+
 <table>
 <tr><td><img src="docs/screenshots/meadow-evening.jpg" alt="A meadow in the evening sun" width="100%"></td><td><img src="docs/screenshots/woodland-stream.jpg" alt="A stream through summer woodland" width="100%"></td></tr>
 <tr><td><img src="docs/screenshots/willow-river.jpg" alt="A weeping willow on a river bank" width="100%"></td><td><img src="docs/screenshots/willow-autumn.jpg" alt="A weeping willow in autumn" width="100%"></td></tr>
@@ -20,8 +28,6 @@ There is no build step. Any static web server may be used:
 
 `tools/serve.py` serves the project over HTTPS, which browsers require before a page opened from another machine may copy pictures to the clipboard. Its certificate is self-signed, and the browser displays a warning on the first visit.
 
-A WebGL 2 graphics processor is required.
-
 ## Files
 
 | File | Contents |
@@ -34,7 +40,8 @@ A WebGL 2 graphics processor is required.
 | `js/birds.js`, `js/ducks.js`, `js/insects.js` | Birds, ducks and insects |
 | `js/sound.js`, `sounds/` | Sound, and the recordings it plays |
 | `js/share.js`, `js/travel.js`, `photo/` | Sharing, travel to a photographed place, the camera, the gallery and the Art Studio |
-| `js/gfx.js`, `js/pool.js`, `js/main.js` | Shared shading and shadows, worker threads, controls and the frame |
+| `js/gfx.js`, `js/pool.js`, `js/main.js` | Shared shading and shadows, worker threads, controls, the walk along the paths and the frame |
+| `js/gpu.js` | Detection of the graphics processor and the settings Roam starts with |
 
 ## Ducks
 

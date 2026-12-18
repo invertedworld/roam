@@ -65,7 +65,7 @@ precision highp sampler2DShadow;
 uniform vec3 uSun,uSunCol,uMistBase,uShT; uniform float uAmb,uHaze,uWet,uPuddle,uRain,uErode,uFlash; uniform vec2 uMist;
 uniform highp sampler2DShadow uSh0,uSh1,uSh2,uSg0,uSg1,uSg2; uniform mat4 uShM[6]; uniform vec3 uShK;   // each map (uSh) fades in over the one before it (uSg)
 float tap(sampler2DShadow s,vec3 p,float r){ float a=0.; for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0):vec2(i<3?1.:-1.,i%2==0?1.:-1.)*r; a+=texture(s,vec3(p.xy+o,p.z)); } return a*.2; }
-#define PAIR(NAME,NEW,OLD,I,K,T,R) float NAME(vec3 w,vec3 b){ vec4 q=vec4(w+b*T,1.); float s=0.; if(K>.001) s=tap(NEW,(uShM[I]*q).xyz,R/2048.)*K; if(K<.999) s+=tap(OLD,(uShM[I+3]*q).xyz,R/2048.)*(1.-K); return s; }
+#define PAIR(NAME,NEW,OLD,I,K,T,R) float NAME(vec3 w,vec3 b){ vec4 q=vec4(w+b*T,1.); float s=0.; if(K>.001) s=tap(NEW,(uShM[I]*q).xyz,R/float(textureSize(NEW,0).x))*K; if(K<.999) s+=tap(OLD,(uShM[I+3]*q).xyz,R/float(textureSize(OLD,0).x))*(1.-K); return s; }
 PAIR(at0,uSh0,uSg0,0,uShK.x,uShT.x,1.25)
 PAIR(at1,uSh1,uSg1,1,uShK.y,uShT.y,.9)
 PAIR(at2,uSh2,uSg2,2,uShK.z,uShT.z,.9)
@@ -115,9 +115,9 @@ export function material({ vs, fs, uniforms = {}, defines = {}, side = THREE.Fro
 
 // three nested shadow maps round the eye
 export class Shadows {
-  constructor() {
-    this.scene = new THREE.Scene(); this.R = [30, 135, 740]; this.maps = [...this.R, ...this.R].map((r, i) => {
-      const t = new THREE.WebGLRenderTarget(2048, 2048, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); t.depthTexture = new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType);
+  constructor(size = 2048) {   // the maps' size in texels: smaller on weaker graphics
+    this.size = size; this.scene = new THREE.Scene(); this.R = [30, 135, 740]; this.maps = [...this.R, ...this.R].map((r, i) => {
+      const t = new THREE.WebGLRenderTarget(size, size, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); t.depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
       t.depthTexture.compareFunction = THREE.LessEqualCompare; t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.LinearFilter; U[(i < 3 ? 'uSh' : 'uSg') + i % 3].value = t.depthTexture; return t;
     });
     const s = this.sky = new THREE.WebGLRenderTarget(1024, 1024, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); s.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); s.depthTexture.compareFunction = THREE.LessEqualCompare; s.depthTexture.minFilter = s.depthTexture.magFilter = THREE.LinearFilter; U.uShSky.value = s.depthTexture; this.maps.push(s); this.age = [99, 99, 99]; this.from = this.R.map(() => new THREE.Vector3(1e9, 0, 0)); this.over = new THREE.OrthographicCamera(-110, 110, 110, -110, 1, 900); this.overAt = new THREE.Vector3(1e9, 0, 0);
@@ -130,7 +130,7 @@ export class Shadows {
       // a new map is made every so often, and fades in over the last. One who moves fast would outrun the old map, which is then dropped at once
       const every = [9, 12, 24][i], far = eye.distanceTo(this.from[i]) > [2.2, 8, 25][i]; this.age[i]++; const k = Math.min(1, this.age[i] / every); U.uShK.value.setComponent(i, k); if (!jump && !far && (k < 1 || f % 3 !== i)) continue; if (i === 2) this.sun.copy(sun);
       const a = this.maps[i]; this.maps[i] = this.maps[i + 3]; this.maps[i + 3] = a; U.uShM.value[i + 3].copy(U.uShM.value[i]); U['uSh' + i].value = this.maps[i].depthTexture; U['uSg' + i].value = a.depthTexture; const snap = jump || far; this.age[i] = snap ? 99 : 0; U.uShK.value.setComponent(i, snap ? 1 : 0); this.from[i].copy(eye);
-      const c = this.cams[i], r = this.R[i], step = 2 * r / 2048; c.up.copy(up); c.position.copy(sun).multiplyScalar(2000).add(eye); c.lookAt(eye); c.updateMatrixWorld();
+      const c = this.cams[i], r = this.R[i], step = 2 * r / this.size; c.up.copy(up); c.position.copy(sun).multiplyScalar(2000).add(eye); c.lookAt(eye); c.updateMatrixWorld();
       const p = eye.clone().applyMatrix4(c.matrixWorldInverse.copy(c.matrixWorld).invert()), o = this.hold.clone().applyMatrix4(c.matrixWorldInverse);
       // the map moves by whole texels, so that edges do not crawl as one walks; they are counted from a point near by, so that they do not jump as the sun turns
       const dx = ((o.x / step) % 1) * step, dy = ((o.y / step) % 1) * step; c.left = -r + p.x + dx; c.right = r + p.x + dx; c.top = r + p.y + dy; c.bottom = -r + p.y + dy; c.updateProjectionMatrix();
