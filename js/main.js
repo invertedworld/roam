@@ -73,7 +73,7 @@ function origin() { const a = Math.round(me.x / 4096) * 4096, b = Math.round(me.
 function walk(dt) {
   let f = (key.KeyW || key.ArrowUp ? 1 : 0) - (key.KeyS || key.ArrowDown ? 1 : 0) - pad.y, s = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0) + pad.x; const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } me.yaw += ((key.KeyQ || key.ArrowLeft ? 1 : 0) - (key.KeyE || key.ArrowRight ? 1 : 0)) * dt * 1.7;
   if (stroll.on) { if (l > 0.05 || key.Space || key.PadUp || me.fly) strollOff(); else { steer(dt); f = 1; s = 0; } }
-  const run = key.ShiftLeft || key.ShiftRight || key.PadRun || l > 0.97 && pad.run, wy = stroll.on ? stroll.head : me.yaw, sy = Math.sin(wy), cy = Math.cos(wy), dx = -sy * f + cy * s, dz = -cy * f - sy * s, gh = ground.heightAt(me.x, me.z); if (gh === null) return;
+  const run = key.ShiftLeft || key.ShiftRight || key.PadRun || (stroll.on && stroll.goal && Math.hypot(stroll.goal[0] - me.x, stroll.goal[1] - me.z) > 25) || l > 0.97 && pad.run, wy = stroll.on ? stroll.head : me.yaw, sy = Math.sin(wy), cy = Math.cos(wy), dx = -sy * f + cy * s, dz = -cy * f - sy * s, gh = ground.heightAt(me.x, me.z); if (gh === null) return;
   if (me.fly) {
     const v = run ? (key.ControlLeft || key.PadFast ? 180 : 60) : 16, up = (key.Space || key.PadUp ? 1 : 0) - (key.KeyZ || key.KeyC || key.PadDown ? 1 : 0), cp = Math.cos(me.pitch), k = 1 - Math.exp(-dt * 4); me.vx += ((-sy * f * cp + cy * s) * v - me.vx) * k; me.vz += ((-cy * f * cp - sy * s) * v - me.vz) * k; me.vy += ((Math.sin(me.pitch) * f + up * 0.7) * v - me.vy) * k; me.x += me.vx * dt; me.y += me.vy * dt; me.z += me.vz * dt; const g = ground.heightAt(me.x, me.z) ?? gh; me.y = clamp(me.y, g + 0.3, g + 620); return;
   }
@@ -89,27 +89,37 @@ function walk(dt) {
    The walker follows the footpaths by itself: it looks along a fan of bearings ahead for the path, keeps to the one it is on,
    takes one way or the other at a fork as its mood of the moment leans, and turns back only where a path ends. Off a path it
    goes to the nearest. The view turns with the way, except for a few seconds after one looks about. */
-const stroll = { on: false, head: 0, aim: 0, lean: 0, leanT: 0, t: 0, goal: null, looked: -1e9, seek: 0 };
+const stroll = { on: false, head: 0, aim: 0, lean: 0, leanT: 0, t: 0, goal: null, looked: -1e9, seek: 0, chk: 0, at: [0, 0], free: 0 };
 function footing(x, z) { const c = ground.coverAt(x, z), h = ground.heightAt(x, z); if (!c || h === null) return null; const w = water.levelAt(x, z); return { path: c.path, wet: w && w.y > h + 0.12 ? 1 : 0, h }; }
-function score(a, d0 = 2.5) {   // the worth of a bearing: path ahead, and no water, and no steep ground
-  let v = 0, h0 = ground.heightAt(me.x, me.z) ?? me.y; for (const d of [d0, d0 * 2, d0 * 3.4]) { const o = footing(me.x - Math.sin(a) * d, me.z - Math.cos(a) * d); if (!o) { v -= 1; continue; } v += o.path - 4 * o.wet - 3 * Math.max(0, Math.abs(o.h - h0) / d - 0.45); h0 = o.h; d0 = d; } return v;
+function score(a, d0 = 2.5) {   // the worth of a bearing: path ahead, and no water, no steep ground and no trunk in the way
+  let v = 0, h0 = ground.heightAt(me.x, me.z) ?? me.y; const sx = -Math.sin(a), sz = -Math.cos(a);
+  for (const d of [d0, d0 * 2, d0 * 3.4]) { const x = me.x + sx * d, z = me.z + sz * d, o = footing(x, z); if (!o) { v -= 1; continue; } v += o.path - 4 * o.wet - 3 * Math.max(0, Math.abs(o.h - h0) / d - 0.45); h0 = o.h; d0 = d; }
+  for (const list of [trees.solid, plants.solid]) for (const t of list) { const dx = t[0] - me.x, dz = t[1] - me.z, along = dx * sx + dz * sz; if (along < 0 || along > 9) continue; const off = Math.abs(dx * sz - dz * sx) - t[2] - 0.45; if (off < 0.6) v -= (1.4 - Math.max(0, off)) * (1.2 - along / 9); }
+  return v;
 }
-function find() {   // the nearest path, if there is one within reach, found in rings outward
-  for (let r = 6; r <= 160; r += 6) { let best = null, bv = 0.35; for (let k = 0; k < 40; k++) { const a = k / 40 * 6.2832, x = me.x + Math.cos(a) * r, z = me.z + Math.sin(a) * r, o = footing(x, z); if (o && !o.wet && o.path > bv) { bv = o.path; best = [x, z]; } } if (best) return best; } return null;
+function find() {   // the nearest path, if there is one within reach, found in rings outward; past about 200 m the ground is known more coarsely
+  for (let r = 6; r <= 520; r += r < 160 ? 6 : 16) { const n = Math.min(96, 24 + r / 4 | 0); let best = null, bv = 0.35; for (let k = 0; k < n; k++) { const a = k / n * 6.2832, x = me.x + Math.cos(a) * r, z = me.z + Math.sin(a) * r, o = footing(x, z); if (o && !o.wet && o.path > bv) { bv = o.path; best = [x, z]; } } if (best) return best; } return null;
 }
+function clearing(a) { let w = 0; for (const d of [15, 40, 80]) w += ground.coverAt(me.x - Math.sin(a) * d, me.z - Math.cos(a) * d)?.wood ?? 0.5; return -w; }   // the way out of a wood
 function steer(dt) {
-  const S = stroll; S.leanT -= dt; if (S.leanT < 0) { S.leanT = 25 + Math.random() * 40; S.lean = (Math.random() - 0.5) * 0.5; }
+  const S = stroll; S.free -= dt;
+  // one who has gone nowhere for two seconds is caught in the undergrowth or against a bank, and turns another way for a while
+  if ((S.chk += dt) > 2) { S.chk = 0; if (Math.hypot(me.x - S.at[0], me.z - S.at[1]) < 0.5) { S.head += (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random()); S.aim = S.head; S.goal = null; S.seek = 4; S.free = 3; } S.at = [me.x, me.z]; }
+  if (S.free > 0) return;
+  S.leanT -= dt; if (S.leanT < 0) { S.leanT = 25 + Math.random() * 40; S.lean = (Math.random() - 0.5) * 0.5; }
   if ((S.t -= dt) < 0) {
     S.t = 0.15; const here = footing(me.x, me.z), on = here && here.path > 0.25;
-    if (on) S.goal = null; else if (!S.goal && (S.seek -= 0.15) < 0) { S.goal = find(); S.seek = 3; }
+    if (on) S.goal = null; else if (!S.goal && (S.seek -= 0.15) < 0) { S.goal = find(); S.seek = 2; }
     if (S.goal && Math.hypot(S.goal[0] - me.x, S.goal[1] - me.z) < 2) S.goal = null;
-    if (S.goal && !on) S.aim = Math.atan2(-(S.goal[0] - me.x), -(S.goal[1] - me.z));
-    else { let best = -1e9, ba = 0; for (let a = -1.5; a <= 1.501; a += 0.1) { const v = score(S.head + a) - 0.3 * Math.abs(a) + S.lean * a; if (v > best) { best = v; ba = a; } } if (best < (on ? 0.4 : -2)) { const v = score(S.head + Math.PI); ba = v > best ? Math.PI : ba; } S.aim = S.head + ba; }
+    if (!on) {   // off a path: towards the nearest one, or out of the wood while none is known, round the trunks either way
+      const to = S.goal ? Math.atan2(-(S.goal[0] - me.x), -(S.goal[1] - me.z)) : null; let best = -1e9, ba = 0;
+      for (let a = -Math.PI; a < Math.PI; a += 0.13) { const h = S.head + a, v = score(h) * 0.6 + (to !== null ? 2.5 * Math.cos(h - to) : 1.2 * clearing(h)) - 0.15 * Math.abs(a); if (v > best) { best = v; ba = a; } } S.aim = S.head + ba;
+    } else { let best = -1e9, ba = 0; for (let a = -1.5; a <= 1.501; a += 0.1) { const v = score(S.head + a) - 0.3 * Math.abs(a) + S.lean * a; if (v > best) { best = v; ba = a; } } if (best < 0.4) { const v = score(S.head + Math.PI); ba = v > best ? Math.PI : ba; } S.aim = S.head + ba; }
   }
   let d = ((S.aim - S.head + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; if (Math.abs(d) > 2.5) { S.head += d; d = 0; } S.head += clamp(d * Math.min(1, dt * 4), -dt * 1.1, dt * 1.1);
   if (performance.now() - S.looked > 4000) { const e = ((S.head - me.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; me.yaw += e * Math.min(1, dt * 1.4); me.pitch += (-0.06 - me.pitch) * Math.min(1, dt * 1.2); }
 }
-function strollOn() { if (me.fly) toggleFly(false); Object.assign(stroll, { on: true, head: me.yaw, aim: me.yaw, goal: null, t: 0, seek: 0, leanT: 0, looked: -1e9 }); $('walk').setAttribute('aria-pressed', true); note('Walking along the paths'); }
+function strollOn() { if (me.fly) toggleFly(false); Object.assign(stroll, { on: true, head: me.yaw, aim: me.yaw, goal: null, t: 0, seek: 0, leanT: 0, looked: -1e9, chk: 0, at: [me.x, me.z], free: 0 }); $('walk').setAttribute('aria-pressed', true); note('Walking along the paths'); }
 function strollOff() { if (!stroll.on) return; stroll.on = false; $('walk').setAttribute('aria-pressed', false); note('Walking by hand'); }
 function toggleFly(on = !me.fly) { me.fly = on; me.floor = false; me.vy = on ? 6 : 0; if (on) me.y = Math.max(me.y, (ground.heightAt(me.x, me.z) ?? me.y) + 2.5) + (me.eye - 1.65); note(on ? 'Flying' : 'Landing'); }
 function home() { if (!me.start) return; strollOff(); me.x = me.start.x; me.z = me.start.z; me.yaw = me.start.yaw; me.pitch = 0; me.fly = false; me.vx = me.vy = me.vz = 0; me.y = ground.heightAt(me.x, me.z) ?? me.y; }
