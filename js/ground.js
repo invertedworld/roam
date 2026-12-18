@@ -62,7 +62,7 @@ void main(){
   if(uSnow.x>.01){ float s=snowOn(vW,vN.y*1.1-.12)*(1.-wood*.45*(1.-canopy)); s*=1.-smoothstep(.0,.5,pud)*.7; c=mix(c,SNOW*(.88+.12*fine+.08*(n2.r-.5)),s); N=normalize(mix(N,normalize(vN+vec3(n3.r-.5,0.,n3.g-.5)*.08),s)); gloss=mix(gloss,.25,s); pud*=1.-s; }
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(reflect(-V,N),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
-  gl_FragColor=vec4(air(o,vW),1.);
+  gl_FragColor=vec4(air(o,vW),0.);   // a nought kept with the colour marks the ground itself, for the shade in corners
 }
 #endif`;
 
