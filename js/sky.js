@@ -20,8 +20,17 @@ vec3 airLight(vec3 d,vec3 sun){
     vec3 L=hit(p,sun,RE-300.)>0.&&dot(p,sun)<0.?vec3(0):through(p,sun), v=exp(-(BR*od.x+BM*1.1*od.y*uTurb+BO*oz)); R+=L*v*r; M+=L*v*e; R+=.11*r*v*exp(-max(0.,-sun.y)*22.)*mix(vec3(.55,.6,.9),vec3(1.),smoothstep(0.,.3,sun.y)); }
   float pr=.0597*(1.+m*m), g=.78, pm=.1194*((1.-g*g)*(1.+m*m))/((2.+g*g)*pow(1.+g*g-2.*g*m,1.5)); return R*BR*pr+M*BM*uTurb*pm; }
 `;
+// the shape of the clouds, shared by the sky and the map of their shadows
+const FORM = /* glsl */`
+vec4 noise3(vec3 p){ return textureLod(uPuff,p,0.); }
+float cell(vec4 a){ return dot(a.gba,vec3(.64,.265,.095))-.485; }
+float form(vec3 p,int fine){ float h=(p.y-uCloud.z)/uCloud.w; if(h<0.||h>1.) return -1.; vec3 q=vec3(p.x,p.y,p.z)+vec3(uCloudOff.x,0.,uCloudOff.y)*16384.; q.xz+=900.*(textureLod(uNoise,CR3*q.xz/23700.,1.).rg-.5); vec4 m=noise3(vec3(CR1*q.xz,q.y).xzy/3100.); float raw=cloudForm(p.xz+520.*(m.gb-.5)*(.3+h));
+  float heap=min(raw*3.1-h*h*1.25-h*.12+.05,h*7.), layer=min(raw*3.4+.1,min(h*6.,(1.-h)*2.2)-.1), d=mix(layer,heap,uCloud.y); if(d<-.72) return d;
+  vec4 a=noise3(vec3(CR2*q.xz,q.y).xzy/1730.+.064*(m.brg-.5)); d+=(.85*cell(a)+.42*(a.r-.5)+.3*(m.r-.5))*mix(.55,1.,uCloud.y); if(fine<1||d<-.35) return d; vec4 b=noise3(vec3(CR3*q.xz,q.y).xzy/690.+.046*(a.rab-.5)); d+=.4*cell(b); if(fine<2) return d; vec4 c=noise3(vec3(CR1*q.xz,q.y+90.).xzy/290.+.041*(b.rga-.5)); d+=.19*cell(c); if(fine>2) d+=.09*cell(noise3(q/118.+.05*(c.rab-.5))); return d; }
+float mask(float d){ return smoothstep(-.018,.181,d); }
+`;
 const PANO = NOISE + CLOUD + /* glsl */`
-precision highp sampler3D; varying vec2 vUv; uniform sampler3D uPuff; uniform vec3 uSky,uSunTrue,uSkyLight,uKey; uniform float uTurb,uNight,uFlash,uStorm,uOvercast,uTurn,uKeep; uniform sampler2D uPanoOld2; uniform vec3 uKeepBy;
+precision highp sampler3D; varying vec2 vUv; uniform sampler3D uPuff; uniform vec3 uSky,uSunTrue,uSkyLight,uKey; uniform float uCloudE,uTurb,uNight,uFlash,uStorm,uOvercast,uTurn,uKeep; uniform sampler2D uPanoOld2; uniform vec3 uKeepBy;
 vec2 skyUV(vec3 d){ d.y=max(d.y,.0); d/=abs(d.x)+d.y+abs(d.z)+1e-5; return vec2(d.x+d.z,d.x-d.z)*.498+.5; }
 vec2 drift(vec3 d,vec3 s){ if(d.y<.02) return skyUV(d); vec3 v=d*(s.z/d.y); v.xz+=s.xy; return skyUV(normalize(v)); }   /* where the cloud now seen this way lay in a picture made when it was s.xy off, at the height s.z */
 vec4 crisp(vec2 q){ vec2 n=vec2(textureSize(uPanoOld2,0)), p=q*n-.5, i=floor(p), f=p-i; ivec2 m=ivec2(n)-1; vec4 w[2]; w[0]=vec4(((-.5*f.x+1.)*f.x-.5)*f.x,(1.5*f.x-2.5)*f.x*f.x+1.,((-1.5*f.x+2.)*f.x+.5)*f.x,(.5*f.x-.5)*f.x*f.x); w[1]=vec4(((-.5*f.y+1.)*f.y-.5)*f.y,(1.5*f.y-2.5)*f.y*f.y+1.,((-1.5*f.y+2.)*f.y+.5)*f.y,(.5*f.y-.5)*f.y*f.y);
@@ -31,12 +40,7 @@ vec4 crisp(vec2 q){ vec2 n=vec2(textureSize(uPanoOld2,0)), p=q*n-.5, i=floor(p),
 // The shaping and lighting of the clouds follow Cloud Lab by Lovis Odin (https://github.com/lovisdotio/cloud-lab), MIT
 // licence (licenses/cloud-lab-MIT.txt): a soft distance worn away by cells at falling sizes, and light scattered in
 // successive orders. Here the form comes from the weather's own field instead of one seeded cloud.
-vec4 noise3(vec3 p){ return textureLod(uPuff,p,0.); }
-float cell(vec4 a){ return dot(a.gba,vec3(.64,.265,.095))-.485; }
-float form(vec3 p,int fine){ float h=(p.y-uCloud.z)/uCloud.w; if(h<0.||h>1.) return -1.; vec3 q=vec3(p.x,p.y,p.z)+vec3(uCloudOff.x,0.,uCloudOff.y)*16384.; q.xz+=900.*(textureLod(uNoise,CR3*q.xz/23700.,1.).rg-.5); vec4 m=noise3(vec3(CR1*q.xz,q.y).xzy/3100.); float raw=cloudForm(p.xz+520.*(m.gb-.5)*(.3+h));
-  float heap=min(raw*3.1-h*h*1.25-h*.12+.05,h*7.), layer=min(raw*3.4+.1,min(h*6.,(1.-h)*2.2)-.1), d=mix(layer,heap,uCloud.y); if(d<-.72) return d;
-  vec4 a=noise3(vec3(CR2*q.xz,q.y).xzy/1730.+.064*(m.brg-.5)); d+=(.85*cell(a)+.42*(a.r-.5)+.3*(m.r-.5))*mix(.55,1.,uCloud.y); if(fine<1||d<-.35) return d; vec4 b=noise3(vec3(CR3*q.xz,q.y).xzy/690.+.046*(a.rab-.5)); d+=.4*cell(b); if(fine<2) return d; vec4 c=noise3(vec3(CR1*q.xz,q.y+90.).xzy/290.+.041*(b.rga-.5)); d+=.19*cell(c); if(fine>2) d+=.09*cell(noise3(q/118.+.05*(c.rab-.5))); return d; }
-float mask(float d){ return smoothstep(-.018,.181,d); }
+` + FORM + /* glsl */`
 float lobe(float mu,float g){ float d=1.+g*g-2.*g*mu; return (1.-g*g)/(d*sqrt(d)); }
 void main(){
   vec2 p=vUv*2.-1.; p/=.996; vec3 d=vec3((p.x+p.y)*.5,0.,(p.x-p.y)*.5); d.y=max(1.-abs(d.x)-abs(d.z),.0); d=normalize(d+vec3(0,.0015,0));
@@ -44,9 +48,9 @@ void main(){
   // high ice cloud in combed streaks
   if(uCirrus>.01){ vec2 q=d.xz/(d.y+.06)*8000./32768.+uCloudOff*.6; q+=.03*(texture2D(uNoise,q*2.).rg-.5); float s=texture2D(uNoise,vec2(q.x*1.2+q.y*.5,q.y*4.5-q.x*1.4)).r*.55+texture2D(uNoise,q*1.3+.2).g*.65; s=smoothstep(.78-uCirrus*.42,1.05-uCirrus*.3,s)*uCirrus*smoothstep(.02,.2,d.y); float f=pow(max(dot(d,uSky),0.),6.); c=mix(c,uKey*(.14+.5*f)+uSkyLight*1.15,s*.75); tr*=1.-s*.6; }
   if(uCloud.x>.01){
-    float t0=uCloud.z/max(d.y,.012), t1=min((uCloud.z+uCloud.w)/max(d.y,.012),t0+min(uCloud.w*4.5,11000.)); t0=min(t0,45000.); t1=max(t1,t0+1.); float st=max((t1-t0)/110.,22.+t0*.0035), t=t0+st*fract(h12(gl_FragCoord.xy)+uTurn*.618034), T=1.; vec3 L=vec3(0); float mu=dot(d,uSky), far=0., w=0., ext=mix(.02,.034,uStorm);
+    float b0=uCloud.z-uCloudE, t0=b0/max(d.y,.012), t1=min((b0+uCloud.w)/max(d.y,.012),t0+min(uCloud.w*4.5,11000.)); t0=min(t0,45000.); t1=max(t1,t0+1.); float st=max((t1-t0)/110.,22.+t0*.0035), t=t0+st*fract(h12(gl_FragCoord.xy)+uTurn*.618034), T=1.; vec3 L=vec3(0); float mu=dot(d,uSky), far=0., w=0., ext=mix(.02,.034,uStorm);
     float phase=.22+.335*lobe(mu,.64)+.043*lobe(mu,.89)+.13*lobe(mu,-.28);
-    bool in_=false; for(int i=0;i<190;i++){ if(t>t1||T<.012) break; vec3 q=d*t; float e=form(q,0); if(e<-.45){ in_=false; t+=st*(e<-.65?2.2:1.2); continue; } e=form(q,t<14000.?3:2); float k=mask(e);
+    bool in_=false; for(int i=0;i<190;i++){ if(t>t1||T<.012) break; vec3 q=d*t+vec3(0.,uCloudE,0.); float e=form(q,0); if(e<-.45){ in_=false; t+=st*(e<-.65?2.2:1.2); continue; } e=form(q,t<14000.?3:2); float k=mask(e);
       if(k>.002){ float o=.35*k; for(int j=1;j<5;j++){ float l=j==1?32.:j==2?95.:j==3?230.:520.; o+=mask(form(q+uSky*l,j<3?2:1))*(j==1?45.:j==2?95.:j==3?200.:380.)*.018; } float h=clamp((q.y-uCloud.z)/uCloud.w,0.,1.), open_=clamp(.25+h*.9-e*.5,0.,1.);
         float beam=phase*exp(-o), many=(.406+.103*mu)*exp(-.32*o)+(.221+.02*mu)*exp(-.094*o)+.068*exp(-.034*o); vec3 fill=uSkyLight*(.2+.2*h+(.3+.45*h)*open_)*mix(1.,.6,uStorm*(1.-h))+uKey*.045*(1.-h)*(1.-uStorm); float shoulder=mix(1.,.49*mix(.42,1.,open_)+.06,smoothstep(.03,.91,-mu)*.55);
         vec3 c2=(uKey*(beam*.8+many*1.12)*shoulder+fill); float x=T*(1.-exp(-k*ext*st*.45)); L+=x*c2; far+=x*t; w+=x; T-=x; } t+=st*.45; }
@@ -73,9 +77,9 @@ export class Sky {
     this.r = renderer; const N = this.N = 1536, opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.work = new THREE.WebGLRenderTarget(N, N, opt); this.done = [0, 1].map(() => new THREE.WebGLRenderTarget(N, N, { ...opt, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })); this.cur = 0; this.row = 0; this.now = new THREE.Vector2(); this.rows = 24; this.at = [0, 0, 0].map(() => new THREE.Vector2());   // where the clouds were in each finished picture, and in the one being drawn
    
-    const n = v => ({ value: v }); this.u = { uPuff: n(null), uTurn: n(0), uKeep: n(0), uPanoOld2: n(null), uKeepBy: n(new THREE.Vector3(0, 0, 1)), uOldBy: n(new THREE.Vector3(0, 0, 1)), uNewBy: n(new THREE.Vector3(0, 0, 1)), uSky: n(new THREE.Vector3(0, 1, 0)), uSunTrue: n(new THREE.Vector3(0, 1, 0)), uSkyLight: n(new THREE.Vector3()), uKey: n(new THREE.Vector3()), uTurb: n(1), uNight: n(0), uStorm: n(0), uOvercast: n(0), uSunDisc: n(new THREE.Vector3()), uMoon: n(new THREE.Vector3(0, 1, 0)), uStars: n(new THREE.Matrix3()), uBow: n(0), uBowDir: n(new THREE.Vector3()) };
+    const n = v => ({ value: v }); this.offEye = n(new THREE.Vector2()); this.u = { uCloudE: n(0), uPuff: n(null), uTurn: n(0), uKeep: n(0), uPanoOld2: n(null), uKeepBy: n(new THREE.Vector3(0, 0, 1)), uOldBy: n(new THREE.Vector3(0, 0, 1)), uNewBy: n(new THREE.Vector3(0, 0, 1)), uSky: n(new THREE.Vector3(0, 1, 0)), uSunTrue: n(new THREE.Vector3(0, 1, 0)), uSkyLight: n(new THREE.Vector3()), uKey: n(new THREE.Vector3()), uTurb: n(1), uNight: n(0), uStorm: n(0), uOvercast: n(0), uSunDisc: n(new THREE.Vector3()), uMoon: n(new THREE.Vector3(0, 1, 0)), uStars: n(new THREE.Matrix3()), uBow: n(0), uBowDir: n(new THREE.Vector3()) };
     // every strip of a picture is drawn under the conditions at its start, so that no line shows where two strips meet
-    this.held = ['uSky', 'uSunTrue', 'uSkyLight', 'uKey', 'uTurb', 'uNight', 'uStorm', 'uOvercast', 'uCloud', 'uCloudOff', 'uCirrus'].map(k => { const from = this.u[k] || U[k], v = from.value; return { k, from, to: { value: v.clone ? v.clone() : v } }; });
+    this.held = ['uSky', 'uSunTrue', 'uSkyLight', 'uKey', 'uTurb', 'uNight', 'uStorm', 'uOvercast', 'uCloud', 'uCloudOff', 'uCirrus', 'uCloudE'].map(k => { const from = k === 'uCloudOff' ? this.offEye : this.u[k] || U[k], v = from.value; return { k, from, to: { value: v.clone ? v.clone() : v } }; });
     this.pass = new Pass(PANO, { ...this.u, ...Object.fromEntries(this.held.map(h => [h.k, h.to])) }); this.copy = new Pass('varying vec2 vUv; uniform sampler2D uSrc; void main(){ gl_FragColor=min(texture2D(uSrc,vUv),vec4(60.)); }', { uSrc: n(this.work.texture) });
     const m = new THREE.ShaderMaterial({ vertexShader: 'varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); gl_Position=p.xyww; }', fragmentShader: DOME, side: THREE.BackSide, depthWrite: false }); m.uniforms = { ...U, ...this.u };
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), m); this.dome.frustumCulled = false; this.dome.renderOrder = 1000; scene.add(this.dome);
@@ -99,11 +103,23 @@ export class Sky {
     this.sunny = L; this.sun = sun; this.night = night;
   }
   step(all) {                                             // draws a strip, and passes the picture on when it is whole
+    /* the clouds are drawn as seen from the eye itself: its place in the field, and its height over the level the clouds are counted from */
+    const c = U.uCam.value; this.offEye.value.set(U.uCloudOff.value.x + c.x / 16384, U.uCloudOff.value.y + c.z / 16384); this.u.uCloudE.value = clamp(c.y - U.uCloudY.value, 0, U.uCloud.value.z * 0.8);
     const r = this.r, N = this.N; this.u.uKeep.value = all ? (this.warm ? 0.8 : 0) : 0.8; this.warm = all; this.u.uPanoOld2.value = this.done[this.cur].texture; do {
       if (!this.row) for (const a of this.held) { if (a.to.value.copy) a.to.value.copy(a.from.value); else a.to.value = a.from.value; if (a.k === 'uCloudOff') { this.at[2].copy(a.from.value); this.apart(this.u.uKeepBy.value, this.at[2], this.at[this.cur]); } } const h = N / this.rows; this.work.scissorTest = true; this.work.scissor.set(0, this.row * h, N, h); this.pass.render(r, this.work); this.row++;
       if (this.row === this.rows) { this.row = 0; this.u.uTurn.value = (this.u.uTurn.value + 1) % 64; this.cur ^= 1; this.at[this.cur].copy(this.at[2]); this.copy.render(r, this.done[this.cur]); U.uPano.value = this.done[this.cur].texture; U.uPanoOld.value = this.done[this.cur ^ 1].texture; this.u.uPanoOld2.value = this.done[this.cur].texture; }
     } while (all && this.row); if (all) U.uPanoOld.value = U.uPano.value;   // a sky drawn at once has nothing to blend from
     const m = U.uPanoMix.value = (this.row + 1) / this.rows, a = this.at[this.cur ^ 1], b = this.at[this.cur], now = all ? b : this.now.copy(a).lerp(b, m); this.apart(this.u.uOldBy.value, now, all ? b : a); this.apart(this.u.uNewBy.value, now, b);
   }
-  apart(out, a, b) { const x = (a.x - b.x) * 16384, z = (a.y - b.y) * 16384, far = Math.abs(x) + Math.abs(z) > 400; return out.set(far ? 0 : x, far ? 0 : z, U.uCloud.value.z + 0.3 * U.uCloud.value.w); }
+  apart(out, a, b) { const x = (a.x - b.x) * 16384, z = (a.y - b.y) * 16384, far = Math.abs(x) + Math.abs(z) > 400; return out.set(far ? 0 : x, far ? 0 : z, U.uCloud.value.z + 0.3 * U.uCloud.value.w - this.u.uCloudE.value); }
+  /* The map of the clouds' shadows: for each point of the cloud base within 4.5 km, the light left after the sun's ray has
+     crossed the layer through the same clouds the sky shows. It is made again every eighth frame, and at once when the eye
+     has gone far from its centre. */
+  shade(r) {
+    if (!this.u.uPuff.value) return; const S = 9000, n = 384, px = S / n, c = U.uCam.value, o = U.uCloudShO.value; this.shT = (this.shT || 0) + 1;
+    if (o.z > 0 && this.shT % 8 && Math.abs(c.x - o.x) < S * 0.15 && Math.abs(c.z - o.y) < S * 0.15) return;
+    if (!this.shadeRT) { this.shadeRT = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); U.uCloudSh.value = this.shadeRT.texture;
+      this.shadePass = new Pass(NOISE + CLOUD + 'precision highp sampler3D; uniform sampler3D uPuff; uniform vec3 uSun; varying vec2 vUv;\n' + FORM + `void main(){ vec2 b=uCloudShO.xy+(vUv-.5)*uCloudShO.z; vec3 s=vec3(uSun.x,max(uSun.y,.12),uSun.z)/max(uSun.y,.12); float st=uCloud.w/10., l=st*length(s), od=0.; for(int i=0;i<10;i++){ vec3 p=vec3(b.x,uCloud.z,b.y)+s*(float(i)+.5)*st; od+=mask(form(p,1))*l; } gl_FragColor=vec4(exp(-od*.02),0.,0.,1.); }`, { uPuff: this.u.uPuff }); }
+    o.set(Math.round(c.x / px) * px, Math.round(c.z / px) * px, S); this.shadePass.render(r, this.shadeRT);
+  }
 }

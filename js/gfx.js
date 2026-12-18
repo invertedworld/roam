@@ -20,7 +20,7 @@ export const U = {
   uTime: { value: 0 }, uCam: { value: v3() }, uSun: { value: v3(0, 1, 0) }, uSunCol: { value: v3(1, 1, 1) }, uAmb: { value: 1 }, uPano: { value: null }, uPanoOld: { value: null }, uPanoMix: { value: 1 }, uNoise: { value: noiseTexture() },
   uWind: { value: new THREE.Vector4(1, 0, 0.3, 0) }, uHaze: { value: 4e-5 }, uMist: { value: V2(0, 30) }, uMistBase: { value: v3(0, 0, 0) },
   uWet: { value: 0 }, uPuddle: { value: 0 }, uRain: { value: 0 }, uErode: { value: 0 }, uFlood: { value: 0 }, uSilt: { value: 0 }, uRunoff: { value: 0 }, uFlash: { value: 0 },
-  uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCirrus: { value: 0.3 },
+  uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCloudSh: { value: null }, uCloudShO: { value: v3(0, 0, 0) }, uCloudY: { value: 0 }, uCirrus: { value: 0.3 },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },
   uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) }, uDamp: { value: new THREE.Vector4() },   // spring, autumn, winter; snow lying, ice, frost, snow falling; dew, low mist
@@ -39,6 +39,7 @@ vec3 stone(vec3 w,inout vec3 N,vec3 base){ vec3 n=N; vec4 a=tri(w,n,.21), b=tri(
 `;
 export const CLOUD = /* glsl */`
 uniform vec4 uCloud; uniform vec2 uCloudOff; uniform float uCirrus;   // cover, heap (0 layer to 1 heaps), base, depth
+uniform sampler2D uCloudSh; uniform vec3 uCloudShO; uniform float uCloudY;   // the map of the clouds' shadows, its centre and breadth; the level the clouds' heights are counted from
 // every size of the cloud field is read on a grid turned by its own angle, so that no two ever come round together
 const mat2 CR1=mat2(.7986,.6018,-.6018,.7986), CR2=mat2(.2873,.9578,-.9578,.2873), CR3=mat2(-.5446,.8387,-.8387,-.5446);
 float cloudSum(float a,float b,float c,float d,float e){ return a*.38+b*.26+c*.26+d*.22+e*.14-.13; }
@@ -79,7 +80,8 @@ float shadowAt(vec3 w,vec3 n){
 // how much of the sky is seen from a point: a map made looking straight down, softened over two or three metres
 uniform highp sampler2DShadow uShSky; uniform mat4 uSkyM;
 vec3 skyLight(vec3 w){ float d=distance(w,uCam); if(d>104.) return vec3(1.); vec3 p=(uSkyM*vec4(w+vec3(0.,.45,0.),1.)).xyz; float v=0.; for(int i=0;i<8;i++){ float a=float(i)*2.39996, r=sqrt((float(i)+.5)/8.)*2.6/220.; v+=texture(uShSky,vec3(p.xy+r*vec2(cos(a),sin(a)),p.z)); } v=mix(v*.125,1.,smoothstep(70.,104.,d)); return mix(vec3(.36,.4,.3),vec3(1.),v); }
-float cloudShade(vec3 w){ vec2 p=w.xz+uSun.xz/max(uSun.y,.12)*(uCloud.z+uCloud.w*.25); return mix(1.,1.-.93*cloudCov(p),smoothstep(0.,.15,uCloud.x)); }
+/* the sunlight the clouds let through to a point: read from the map of their shadows where the ray towards the sun meets the cloud base, and taken from the plain field beyond it */
+float cloudShade(vec3 w){ vec2 p=w.xz+uSun.xz/max(uSun.y,.12)*max(uCloudY+uCloud.z-w.y,0.), u=(p-uCloudShO.xy)/max(uCloudShO.z,1.)+.5; float t=uCloudShO.z>0.&&all(greaterThan(u,vec2(.01)))&&all(lessThan(u,vec2(.99)))?.07+.93*texture2D(uCloudSh,u).r:1.-.93*cloudCov(p+uSun.xz/max(uSun.y,.12)*uCloud.w*.25); return mix(1.,t,smoothstep(0.,.15,uCloud.x)); }
 vec3 ambient(vec3 n){ vec3 a=skyAt(normalize(vec3(n.x*.7,max(n.y,0.)+.45,n.z*.7)),7.); vec3 g=skyAt(vec3(0,1,0),8.)*vec3(.16,.17,.1)+uSunCol*max(uSun.y,0.)*vec3(.018,.02,.01); a=mix(vec3(dot(a,vec3(.3,.5,.2))),a,.4); return (mix(g,a,n.y*.42+.58)*uAmb+uFlash*vec3(.5,.55,.7)); }
 vec3 air(vec3 c,vec3 w){
   vec3 v=w-uCam; float d=length(v); v/=d; float m=uMist.x*exp(-max(uCam.y-uMistBase.y-.0*w.x,-20.)/uMist.y), k=clamp(v.y*d/uMist.y,-20.,20.); m*=abs(k)<.01?1.:(1.-exp(-k))/k;
