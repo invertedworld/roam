@@ -89,13 +89,14 @@ class Mesh3 {
 }
 const pack = (f, limb) => Math.floor((limb || 0) * 63) * 2 + Math.min(1.9, Math.max(0, f));   // the limb's own phase above, its give below
 function wood(M, T, f, min, far) {                        // round limbs along each chain of nodes
+  // (a limb rises from within its parent, and swells into a collar where it joins it)
   const { P, H } = T, seen = new Set(), flex = q => clamp(q.y / H, 0, 1) ** 2 * 0.5 + (1 - clamp(q.r / 0.12, 0, 1)) * 0.5;
   for (const s of P) {
     if (seen.has(s) || s.r < min) continue; const ch = s.p ? [s.p] : []; let q = s; while (q) { ch.push(q); seen.add(q); q = q.kids.filter(k => !seen.has(k) && k.r >= min).sort((a, b) => b.r - a.r)[0]; } if (ch.length < 2) continue; const pts = far && ch.length > 4 ? ch.filter((_, i) => i % 2 === 0 || i === ch.length - 1) : ch;
     const r0 = s.r, K = far ? (r0 > 0.12 ? 6 : 3) : r0 > 0.16 ? 11 : r0 > 0.06 ? 7 : r0 > 0.025 ? 5 : 3; let L = 0, prev = null, ux = 1, uy = 0, uz = 0;
     pts.forEach((q, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let tx = b.x - a.x, ty = b.y - a.y, tz = b.z - a.z; const l = Math.hypot(tx, ty, tz) + 1e-9; tx /= l; ty /= l; tz /= l; const d = ux * tx + uy * ty + uz * tz; ux -= d * tx; uy -= d * ty; uz -= d * tz; const m = Math.hypot(ux, uy, uz) || 1; ux /= m; uy /= m; uz /= m; const wx = ty * uz - tz * uy, wy = tz * ux - tx * uz, wz = tx * uy - ty * ux;
-      if (i) L += Math.hypot(q.x - a.x, q.y - a.y, q.z - a.z); let r = i === 0 && s.p ? s.r : q.r; if (i === pts.length - 1) r *= 0.55; const base = q.y < 1.3 && f.h > 4 ? 1 + 0.75 * Math.max(0, 1 - Math.max(q.y, 0) / 0.9) ** 2 : 1, row = [];
+      if (i) L += Math.hypot(q.x - a.x, q.y - a.y, q.z - a.z); let r = i === 0 && s.p ? Math.min(s.r, s.p.r) * 0.5 : i === 1 && s.p ? Math.min(q.r * 1.22, s.p.r * 1.02) : q.r; if (i === pts.length - 1) r *= 0.55; const base = q.y < 1.3 && f.h > 4 ? 1 + 0.75 * Math.max(0, 1 - Math.max(q.y, 0) / 0.9) ** 2 : 1, row = [];
       for (let k = 0; k <= K; k++) { const an = k / K * 6.2832, c = Math.cos(an), e = Math.sin(an), nx = ux * c + wx * e, ny = uy * c + wy * e, nz = uz * c + wz * e, rr = r * base * (base > 1.05 ? 1 + 0.2 * (base - 1) * Math.sin(an * 5) : 1); row.push(M.v([q.x + nx * rr, q.y + ny * rr, q.z + nz * rr], [nx, ny, nz], k / K * Math.max(1, Math.round(r0 * 6.28 / 0.35)), L / 0.7, [0, pack(flex(q), q.limb), q.r, q.y], [...(f.high ? f.bark.map((v, k) => lerp(v, f.high[k], smooth(0.3, 0.6, q.y / H))) : f.bark), lerp(0.95, 0.55, clamp((q.y - T.foot) / T.CH, 0, 1) * (1 - clamp(q.y / H - 0.5, 0, 0.5)))])); }
       if (prev) for (let k = 0; k < K; k++) M.i.push(prev[k], row[k], prev[k + 1], prev[k + 1], row[k], row[k + 1]); prev = row;
     });
