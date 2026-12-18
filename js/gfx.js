@@ -125,6 +125,9 @@ export class Shadows {
     const s = this.sky = new THREE.WebGLRenderTarget(1024, 1024, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); s.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); s.depthTexture.compareFunction = THREE.LessEqualCompare; s.depthTexture.minFilter = s.depthTexture.magFilter = THREE.LinearFilter; U.uShSky.value = s.depthTexture; this.maps.push(s); this.age = [99, 99, 99]; this.from = this.R.map(() => new THREE.Vector3(1e9, 0, 0)); this.over = new THREE.OrthographicCamera(-110, 110, 110, -110, 1, 900); this.overAt = new THREE.Vector3(1e9, 0, 0);
     this.cams = this.R.map(r => new THREE.OrthographicCamera(-r, r, r, -r, 1, 4000)); this.frame = 0; this.bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1); this.sun = new THREE.Vector3();
   }
+  resize(n) {                                             // another size of map, drawn afresh on the next frame
+    if (n === this.size) return; this.size = n; for (const t of this.maps) { t.setSize(n, n); t.depthTexture.image.width = t.depthTexture.image.height = n; t.depthTexture.needsUpdate = true; } this.sun.set(9, 9, 9);
+  }
   render(renderer, eye, sun, all) {
     const ax = Math.round(eye.x / 48) * 48, az = Math.round(eye.z / 48) * 48; if (!this.hold || Math.hypot(eye.x - this.hold.x, eye.z - this.hold.z) > 60) this.hold = new THREE.Vector3(ax, eye.y, az);
     const f = this.frame++, up = new THREE.Vector3(0, 0, 1), jump = all || this.sun.distanceTo(sun) > 0.02;

@@ -121,7 +121,7 @@ export class Ground {
     this.free = Array.from({ length: SLOTS * SLOTS }, (_, i) => SLOTS * SLOTS - 1 - i); this.data = new Float32Array(ATL * ATL * 4); this.field = new THREE.DataTexture(this.data, ATL, ATL, THREE.RGBAFormat, THREE.FloatType); this.field.needsUpdate = true; this.upload = [];
     this.layers = [[30 * 64, 1, [98, 0.028, 1.12]], [62 * 64, 2, [44, 0.0105, 1]], [270 * 64, 3, [17, 0.0052, 0.92]], [122 * 64, 3, [9.5, 0.0046, 0.88]]].map(([n, j, l], i) => {
       const g = bladeGeometry(n, j, 77 + i * 31), cap = [760, 180, 40, 20][i]; g.setAttribute('patch_', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('slot', new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
-      const m = material({ vs: GVS.replaceAll('PIECE', '.5'), fs: GFS, uniforms: { uField: { value: this.field }, uLayer: { value: new THREE.Vector3(...l) } }, side: THREE.DoubleSide, depth: false }); const me = new THREE.Mesh(g, m.main); me.frustumCulled = false; scene.add(me); return { me, reach: l[0], cap };
+      const m = material({ vs: GVS.replaceAll('PIECE', '.5'), fs: GFS, uniforms: { uField: { value: this.field }, uLayer: { value: new THREE.Vector3(...l) } }, side: THREE.DoubleSide, depth: false }); const me = new THREE.Mesh(g, m.main); me.frustumCulled = false; scene.add(me); return { me, reach: l[0], cap, n, per: (j - 1) * 6 + 3 };
     });
     this.horizon = new Horizon(); this.tmp = new THREE.Vector3(); this.fr = new THREE.Frustum(); this.box = new THREE.Box3(); this.pm = new THREE.Matrix4();
   }
@@ -155,6 +155,7 @@ export class Ground {
     for (const p of show) if (p.l === 0 && p.slot === undefined && this.free.length && dist(p.x, p.z, p.s, p) < 100) { p.slot = this.free.pop(); const sx = (p.slot % SLOTS) * SP, sy = Math.floor(p.slot / SLOTS) * SP; for (let j = 0; j < 65; j++) this.data.set(p.grass.subarray(j * 260, j * 260 + 260), ((sy + j) * ATL + sx) * 4); this.upload.push([sx, sy]); }
     if (this.upload.length) { this.field.needsUpdate = true; this.upload.length = 0; }
   }
+  thin(k) { for (const l of this.layers) l.me.geometry.setDrawRange(0, Math.max(1, Math.round(l.n * k)) * l.per); }   // the blades are in no order, so the first of them are a fair share
   grass(camera, on = true) {
     this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const n = [0, 0, 0, 0], e = this.eye.value;
     if (on) for (const p of this.shown) if (p.l === 0 && p.slot !== undefined) for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) {
