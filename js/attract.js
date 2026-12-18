@@ -145,8 +145,8 @@ export function createAttract(o) {
       if (!on || leaving) return; o.setWeather(sky[0]); shot = s; ahead = false;
     }));
   }
-  function start(first) {                                 // first: the kind of the first scene, for tests
-    if (on || !o.allowed()) return; force = first || null; on = true; leaving = false; saved = o.place(); wasPaused = o.paused(); o.setPaused(false); prev = null; before = {}; document.body.classList.add('attract'); o.onChange?.(true); document.exitPointerLock?.(); next();
+  function start(first, asked) {                                 // first: the kind of the first scene, for tests
+    if (on || !o.allowed(asked)) return; force = first || null; on = true; leaving = false; saved = o.place(); wasPaused = o.paused(); o.setPaused(false); prev = null; before = {}; document.body.classList.add('attract'); o.onChange?.(true); document.exitPointerLock?.(); next();
   }
   function stop() {
     if (!on || leaving) return; leaving = true;
@@ -164,7 +164,7 @@ export function createAttract(o) {
     o.setPaused(wasPaused); document.body.classList.remove('attract'); on = false; last = performance.now(); o.onChange?.(false); o.took?.();
   }
   const end = e => { if (!on) return false; if (!leaving) { if (e.code === 'Space') stay(); else stop(); } e.preventDefault?.(); e.stopImmediatePropagation(); return true; };
-  addEventListener('keydown', e => { last = performance.now(); if (end(e)) return; if (e.code === 'Tab' && e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && o.allowed()) { e.preventDefault(); e.stopImmediatePropagation(); start(); } }, true);
+  addEventListener('keydown', e => { last = performance.now(); if (end(e)) return; if (e.code === 'Tab' && e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && o.allowed(true)) { e.preventDefault(); e.stopImmediatePropagation(); start(undefined, true); } }, true);
   for (const t of ['mousemove', 'wheel', 'pointerup', 'mouseup', 'click']) addEventListener(t, e => { last = performance.now(); if (on) { if (t === 'wheel') e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });   // these alone do not end it
   for (const t of ['pointerdown', 'touchstart']) addEventListener(t, e => { last = performance.now(); end(e); }, { capture: true, passive: false });
   addEventListener('keyup', e => { if (on) e.stopImmediatePropagation(); }, true);
