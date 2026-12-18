@@ -20,15 +20,15 @@ h1,h2{font-family:'Hoefler Text','Iowan Old Style',Palatino,'Book Antiqua',Georg
 #note{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);padding:7px 16px;background:var(--panel);border-radius:3px;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
 #note.on{opacity:1}
 #attract{position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;transform-origin:50% 50%}body.attract{cursor:none}body.attract :is(#note,#compass,#menu,#stick,#perf){visibility:hidden}
-#panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(880px,calc(100vw - 32px));max-height:calc(100% - 32px);box-sizing:border-box;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 26px 24px;backdrop-filter:blur(10px);display:grid;grid-template-columns:1fr 1fr;gap:6px 40px;align-content:start}
-#panel[hidden]{display:none}#panel header{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}#panel h1{font-size:1.7rem;letter-spacing:.04em}#panel h2{font-size:1.1rem;margin:12px 0 6px;color:var(--on)}
+#panel{position:fixed;top:max(16px,calc(50% - 390px));left:50%;transform:translateX(-50%);width:min(880px,calc(100vw - 32px));max-height:calc(100% - 32px);box-sizing:border-box;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 26px 24px;backdrop-filter:blur(10px)}.tab{display:grid;grid-template-columns:1fr 1fr;gap:6px 40px;align-content:start}#panel nav{display:flex;gap:4px;margin:0 auto 0 28px}#panel nav button{border-color:transparent;background:none}#panel nav button[aria-selected=true]{border-color:var(--line);background:rgba(255,255,255,.1);color:var(--on)}
+#panel[hidden]{display:none}#panel header{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}#panel h1{font-size:1.7rem;letter-spacing:.04em}#panel h2{font-size:1.1rem;margin:12px 0 6px;color:var(--on)}
 .row{display:grid;grid-template-columns:112px 1fr 66px;gap:10px;align-items:center;min-height:32px}.row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}.row>:nth-child(2):last-child{grid-column:2/4}
 input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input[type=text]{font:inherit;color:inherit;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:3px;padding:4px 10px;min-height:30px;box-sizing:border-box}select,input[type=text]{width:100%}option{color:#222;background:#fff}button{cursor:pointer}button:hover{background:rgba(255,255,255,.15)}button[aria-pressed=true]{border-color:var(--on);color:var(--on)}:focus-visible{outline:2px solid var(--on);outline-offset:1px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}dl{display:grid;grid-template-columns:auto 1fr;gap:3px 16px;margin:0}dt{color:var(--on);white-space:nowrap}dd{margin:0}.about{font-size:.88rem;color:var(--dim);margin:4px 0 0}.about a{color:inherit}
 #perf{position:fixed;top:12px;left:12px;background:var(--panel);padding:8px 12px;border-radius:3px;font-variant-numeric:tabular-nums;font-size:.85rem;white-space:pre}#perf[hidden]{display:none}
 #compass{position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(560px,70vw);height:34px;pointer-events:none}#compass[hidden]{display:none}
 #menu{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;width:44px;height:44px;padding:0;background:var(--panel);display:none}#stick{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border:2px solid rgba(255,255,255,.35);border-radius:50%;display:none;pointer-events:none}#stick i{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.4)}
-@media(pointer:coarse){#menu{display:block}}@media(max-width:680px){#panel{grid-template-columns:1fr;padding:16px}}
+@media(pointer:coarse){#menu{display:block}}@media(max-width:680px){#panel{padding:16px}.tab{grid-template-columns:1fr}#panel nav{margin:0 auto 0 0;order:3;width:100%}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
@@ -37,7 +37,8 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 <canvas id="compass" hidden></canvas>
 <div id="perf" hidden></div><div id="note" role="status"></div><div id="stick"><i></i></div><button id="menu" aria-label="Settings">☰</button>
 <div id="panel" hidden role="dialog" aria-label="Settings">
-<header><h1>Roam</h1><button id="close">Close</button></header>
+<header><h1>Roam</h1><nav role="tablist" aria-label="Settings"><button role="tab" id="t-env" aria-controls="p-env">Environment</button><button role="tab" id="t-keys" aria-controls="p-keys">Controls</button><button role="tab" id="t-gfx" aria-controls="p-gfx">Graphics</button></nav><button id="close">Close</button></header>
+<div class="tab" role="tabpanel" id="p-env" aria-labelledby="t-env">
 <section>
 <h2>Weather and time</h2>
 <div class="row"><label for="time">Time</label><input id="time" type="range" min="0" max="24" step="0.05"><output id="timeV"></output></div>
@@ -48,20 +49,40 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 <h2>World</h2>
 <div class="row"><label for="seed">Seed</label><input id="seed" type="text" maxlength="32" spellcheck="false" autocomplete="off"></div>
 <div class="btns"><button id="go">Open this world</button><button id="random">Random world</button><button id="home">Return to start</button><button id="fly">Fly</button><button id="walk">Walk the paths</button></div>
-<h2>Photographs</h2>
-<div class="btns"><button id="camera">Camera</button><button id="snap">Take a picture</button><button id="gallery">Gallery and Art Studio</button><button id="share_">Share this scene</button></div>
-<h2>Picture and sound</h2>
-<div class="row"><label for="scale">Resolution</label><input id="scale" type="range" min="0.5" max="2" step="0.05"><output id="scaleV"></output></div>
-<div class="row"><label for="detail">Ground detail</label><input id="detail" type="range" min="0.6" max="1.5" step="0.1"><output id="detailV"></output></div>
-<div class="row"><label for="fov">Field of view</label><input id="fov" type="range" min="45" max="100" step="1"><output id="fovV"></output></div>
-<div class="row"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step="0.05"><output id="volV"></output></div>
 </section>
 <section>
-<h2>Controls</h2>
+<h2>Photographs</h2>
+<div class="btns"><button id="camera">Camera</button><button id="snap">Take a picture</button><button id="gallery">Gallery and Art Studio</button><button id="share_">Share this scene</button></div>
+<h2>Sound</h2>
+<div class="row"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step="0.05"><output id="volV"></output></div>
+</section>
+</div>
+<div class="tab" role="tabpanel" id="p-keys" aria-labelledby="t-keys" hidden>
+<section>
+<h2>Keyboard and mouse</h2>
 <dl><dt>W A S D</dt><dd>Walk</dd><dt>Mouse</dt><dd>Look</dd><dt>Shift</dt><dd>Run</dd><dt>Space</dt><dd>Jump, or rise in flight</dd><dt>Z</dt><dd>Crouch, or descend in flight</dd><dt>9</dt><dd>Fly or land</dd><dt>R</dt><dd>Walk the paths, or stop</dd><dt>1</dt><dd>Return to start</dd><dt>T, Shift T</dt><dd>Time forwards or backwards</dd><dt>K, Shift K</dt><dd>Next or previous weather</dd><dt>N</dt><dd>Night or day</dd><dt>P</dt><dd>Pause time</dd><dt>V</dt><dd>Telescope</dd><dt>Tab</dt><dd>Compass</dd><dt>C</dt><dd>Raise or lower the camera</dd><dt>G</dt><dd>Gallery and Art Studio</dd><dt>Enter</dt><dd>Take a picture</dd><dt>Shift Enter</dt><dd>Copy a picture to the clipboard</dd><dt>L</dt><dd>Share this scene</dd><dt>F</dt><dd>Full screen</dd><dt>M</dt><dd>Sound</dd><dt>O</dt><dd>Performance</dd><dt>H</dt><dd>This panel</dd></dl>
+</section>
+<section>
+<h2>Controller</h2>
+<dl><dt>Left stick</dt><dd>Walk</dd><dt>Right stick</dt><dd>Look</dd><dt>Right trigger</dt><dd>Run</dd><dt>Left trigger</dt><dd>Faster flight, with the right trigger</dd><dt>A</dt><dd>Jump, or rise in flight</dd><dt>B</dt><dd>Crouch, or descend in flight</dd><dt>Y</dt><dd>Fly or land</dd><dt>X</dt><dd>Walk the paths, or stop</dd><dt>Left and right bumpers</dt><dd>Previous or next weather</dd><dt>D-pad up and down</dt><dd>Time forwards or backwards</dd><dt>D-pad left</dt><dd>Night or day</dd><dt>D-pad right</dt><dd>Take a picture</dd><dt>Right stick press</dt><dd>Telescope</dd><dt>Left stick press</dt><dd>Compass</dd><dt>View or Back</dt><dd>Pause time</dd><dt>Menu or Start</dt><dd>This panel, and B to close it</dd></dl>
+<p class="about" id="padName"></p>
 <h2>About</h2>
 <p class="about">The water's surface texture and optics are adapted from <a href="https://patch.gg/rehan/sierra-water">Sierra Water</a> by Rehan. The clouds are shaped and lit after <a href="https://github.com/lovisdotio/cloud-lab">Cloud Lab</a> by Lovis Odin, and the grass moves after <a href="https://github.com/SuddleMercury/horizon-grass">Horizon Grass</a> by SuddleMercury. Drawing is done with <a href="https://threejs.org">three.js</a>. All four are under the MIT licence. The type is <a href="https://fonts.google.com/specimen/Marcellus">Marcellus</a> by Brian J. Bonislawsky, under the SIL Open Font Licence. The sounds were made with <a href="https://elevenlabs.io">ElevenLabs</a>. Roam is open source under the MIT licence: <a href="https://github.com/invertedworld/roam">source</a>.</p>
 </section>
+</div>
+<div class="tab" role="tabpanel" id="p-gfx" aria-labelledby="t-gfx" hidden>
+<section>
+<h2>Picture</h2>
+<div class="row"><label for="scale">Resolution</label><input id="scale" type="range" min="0.5" max="2" step="0.05"><output id="scaleV"></output></div>
+<div class="row"><label for="detail">Ground detail</label><input id="detail" type="range" min="0.6" max="1.5" step="0.1"><output id="detailV"></output></div>
+<div class="row"><label for="fov">Field of view</label><input id="fov" type="range" min="45" max="100" step="1"><output id="fovV"></output></div>
+<div class="btns"><button id="perfB">Performance readout</button></div>
+</section>
+<section>
+<h2>Graphics processor</h2>
+<p class="about" id="chip"></p>
+</section>
+</div>
 </div>
 <aside id="gpu" hidden role="dialog" aria-labelledby="gpuH"><h2 id="gpuH"></h2><p data-g="text"></p><p class="chip" data-g="chip"></p><div class="foot"><button data-g="ok">Continue</button></div></aside>
 <aside id="share" hidden role="dialog" aria-label="Share this scene"><h2>Share this scene</h2><canvas data-s="qr" width="1" height="1" aria-label="QR code"></canvas><p data-s="url"></p><div class="foot"><button data-s="copyqr">Copy QR code</button><button data-s="copy">Copy link</button><button data-s="close">Close</button></div></aside>

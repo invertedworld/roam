@@ -158,5 +158,6 @@ export function createAttract(o) {
   addEventListener('pointermove', () => { if (!on) last = performance.now(); }, true);   // a finger held on the stick counts as use
   setInterval(() => { if (!on && !document.hidden && performance.now() - last > IDLE && o.allowed()) start(); }, 1000);
 
-  return { get on() { return on; }, step, after, start, stop, get shot() { return shot && { kind: shot.kind, t: shot.t, dur: shot.dur }; } };
+  return { get on() { return on; }, step, after, start, stop, use() { last = performance.now(); if (on && !leaving) stop(); },   // use: a controller was touched
+    get shot() { return shot && { kind: shot.kind, t: shot.t, dur: shot.dur }; } };
 }
