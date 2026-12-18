@@ -89,17 +89,36 @@ class Mesh3 {
 }
 const pack = (f, limb) => Math.floor((limb || 0) * 63) * 2 + Math.min(1.9, Math.max(0, f));   // the limb's own phase above, its give below
 function wood(M, T, f, min, far) {                        // round limbs along each chain of nodes
-  // (a limb rises from within its parent, and swells into a collar where it joins it)
   const { P, H } = T, seen = new Set(), flex = q => clamp(q.y / H, 0, 1) ** 2 * 0.5 + (1 - clamp(q.r / 0.12, 0, 1)) * 0.5;
   for (const s of P) {
-    if (seen.has(s) || s.r < min) continue; const ch = s.p ? [s.p] : []; let q = s; while (q) { ch.push(q); seen.add(q); q = q.kids.filter(k => !seen.has(k) && k.r >= min).sort((a, b) => b.r - a.r)[0]; } if (ch.length < 2) continue; const pts = far && ch.length > 4 ? ch.filter((_, i) => i % 2 === 0 || i === ch.length - 1) : ch;
-    const r0 = s.r, K = far ? (r0 > 0.12 ? 6 : 3) : r0 > 0.16 ? 11 : r0 > 0.06 ? 7 : r0 > 0.025 ? 5 : 3; let L = 0, prev = null, ux = 1, uy = 0, uz = 0;
+    if (seen.has(s) || s.r < min) continue;
+    /* A limb begins at the middle of its parent and is swollen where it comes out of it, to some two thirds as wide again,
+       narrowing as it leaves; there its surface is turned towards the parent's own, so that the light passes from one to the other
+       without a seam. */
+    const ch = []; let q = s;
+    if (s.p) {
+      const p = s.p, dl = Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) || 1, dx = (s.x - p.x) / dl, dy = (s.y - p.y) / dl, dz = (s.z - p.z) / dl, o = p.p || { x: p.x, y: p.y - 1, z: p.z };
+      const al = Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z) || 1, A = [(p.x - o.x) / al, (p.y - o.y) / al, (p.z - o.z) / al], c = dx * A[0] + dy * A[1] + dz * A[2], sn = Math.sqrt(Math.max(0, 1 - c * c));
+      const e = Math.min(p.r / Math.max(0.3, sn), dl * 0.55), at = (t, rr, b) => ({ ...p, x: p.x + dx * e * t, y: p.y + dy * e * t, z: p.z + dz * e * t, rr, b, bp: p, A });
+      ch.push(at(0, Math.min(s.r * 1.7, p.r * 0.9), 1), at(0.8, Math.min(s.r * 1.6, p.r * 0.95), 0.85), at(1.25, s.r * 1.3, 0.45), at(1.7, s.r * 1.1, 0.15));
+    }
+    // a chain goes on into the shoot that keeps its line best, weighed with its girth
+    const way = (q, k) => { const o = q.p; if (!o) return 1; const ax = q.x - o.x, ay = q.y - o.y, az = q.z - o.z, bx = k.x - q.x, by = k.y - q.y, bz = k.z - q.z; return Math.max(0, (ax * bx + ay * by + az * bz) / (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz) + 1e-9)); };
+    while (q) { ch.push(q); seen.add(q); const n = q.kids.filter(k => !seen.has(k) && k.r >= min).sort((a, b) => b.r * (0.35 + 0.65 * way(q, b)) - a.r * (0.35 + 0.65 * way(q, a)))[0], o = q.p;
+      // a chain does not turn a sharp corner: the shoot beyond it is made a limb of its own, rising from within this one
+      if (n && o) { const ax = q.x - o.x, ay = q.y - o.y, az = q.z - o.z, bx = n.x - q.x, by = n.y - q.y, bz = n.z - q.z; if ((ax * bx + ay * by + az * bz) / (Math.hypot(ax, ay, az) * Math.hypot(bx, by, bz) + 1e-9) < 0.64) break; } q = n; } if (ch.length < 2) continue; const pts = far && ch.length > 4 ? ch.filter((_, i) => i % 2 === 0 || i === ch.length - 1) : ch;
+    const r0 = s.r, K = far ? (r0 > 0.12 ? 6 : 3) : r0 > 0.16 ? 11 : r0 > 0.06 ? 7 : r0 > 0.025 ? 5 : 3; let L = 0, prev = null, ux = 1, uy = 0, uz = 0, end = null;
     pts.forEach((q, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; let tx = b.x - a.x, ty = b.y - a.y, tz = b.z - a.z; const l = Math.hypot(tx, ty, tz) + 1e-9; tx /= l; ty /= l; tz /= l; const d = ux * tx + uy * ty + uz * tz; ux -= d * tx; uy -= d * ty; uz -= d * tz; const m = Math.hypot(ux, uy, uz) || 1; ux /= m; uy /= m; uz /= m; const wx = ty * uz - tz * uy, wy = tz * ux - tx * uz, wz = tx * uy - ty * ux;
-      if (i) L += Math.hypot(q.x - a.x, q.y - a.y, q.z - a.z); let r = i === 0 && s.p ? Math.min(s.r, s.p.r) * 0.5 : i === 1 && s.p ? Math.min(q.r * 1.22, s.p.r * 1.02) : q.r; if (i === pts.length - 1) r *= 0.55; const base = q.y < 1.3 && f.h > 4 ? 1 + 0.75 * Math.max(0, 1 - Math.max(q.y, 0) / 0.9) ** 2 : 1, row = [];
-      for (let k = 0; k <= K; k++) { const an = k / K * 6.2832, c = Math.cos(an), e = Math.sin(an), nx = ux * c + wx * e, ny = uy * c + wy * e, nz = uz * c + wz * e, rr = r * base * (base > 1.05 ? 1 + 0.2 * (base - 1) * Math.sin(an * 5) : 1); row.push(M.v([q.x + nx * rr, q.y + ny * rr, q.z + nz * rr], [nx, ny, nz], k / K * Math.max(1, Math.round(r0 * 6.28 / 0.35)), L / 0.7, [0, pack(flex(q), q.limb), q.r, q.y], [...(f.high ? f.bark.map((v, k) => lerp(v, f.high[k], smooth(0.3, 0.6, q.y / H))) : f.bark), lerp(0.95, 0.55, clamp((q.y - T.foot) / T.CH, 0, 1) * (1 - clamp(q.y / H - 0.5, 0, 0.5)))])); }
-      if (prev) for (let k = 0; k < K; k++) M.i.push(prev[k], row[k], prev[k + 1], prev[k + 1], row[k], row[k + 1]); prev = row;
+      if (i) L += Math.hypot(q.x - a.x, q.y - a.y, q.z - a.z); let r = q.rr ?? q.r; if (i === pts.length - 1) r *= 0.55; const base = q.y < 1.3 && f.h > 4 ? 1 + 0.75 * Math.max(0, 1 - Math.max(q.y, 0) / 0.9) ** 2 : 1, row = [];
+      for (let k = 0; k <= K; k++) { const an = k / K * 6.2832, c = Math.cos(an), e = Math.sin(an), nx = ux * c + wx * e, ny = uy * c + wy * e, nz = uz * c + wz * e, rr = r * base * (base > 1.05 ? 1 + 0.2 * (base - 1) * Math.sin(an * 5) : 1); let mx = nx, my = ny, mz = nz; if (q.b) { const P0 = q.bp, A = q.A, vx = q.x + nx * rr - P0.x, vy = q.y + ny * rr - P0.y, vz = q.z + nz * rr - P0.z, h = vx * A[0] + vy * A[1] + vz * A[2], rx = vx - A[0] * h, ry = vy - A[1] * h, rz = vz - A[2] * h, rl = Math.hypot(rx, ry, rz) || 1; mx = nx * (1 - q.b) + rx / rl * q.b; my = ny * (1 - q.b) + ry / rl * q.b; mz = nz * (1 - q.b) + rz / rl * q.b; const ml = Math.hypot(mx, my, mz) || 1; mx /= ml; my /= ml; mz /= ml; }
+        row.push(M.v([q.x + nx * rr, q.y + ny * rr, q.z + nz * rr], [mx, my, mz], k / K * Math.max(1, Math.round(r0 * 6.28 / 0.35)), L / 0.7, [0, pack(flex(q), q.limb), q.r, q.y], [...(f.high ? f.bark.map((v, k) => lerp(v, f.high[k], smooth(0.3, 0.6, q.y / H))) : f.bark), lerp(0.95, 0.55, clamp((q.y - T.foot) / T.CH, 0, 1) * (1 - clamp(q.y / H - 0.5, 0, 0.5)))])); }
+      if (prev) for (let k = 0; k < K; k++) M.i.push(prev[k], row[k], prev[k + 1], prev[k + 1], row[k], row[k + 1]); prev = row; end = [q, tx, ty, tz, ux, uy, uz, wx, wy, wz, r];
     });
+    { // the end of a limb is rounded over, so that where one stops within another no open end shows
+      const [q, tx, ty, tz, ux, uy, uz, wx, wy, wz, r] = end; for (const [f0, f1] of [[0.45, 0.72], [0.8, 0.3], [1, 0.02]]) { const row = [], cx = q.x + tx * r * f0, cy = q.y + ty * r * f0, cz = q.z + tz * r * f0;
+        for (let k = 0; k <= K; k++) { const an = k / K * 6.2832, c = Math.cos(an), e = Math.sin(an), nx = ux * c + wx * e, ny = uy * c + wy * e, nz = uz * c + wz * e, m = Math.hypot(nx * f1 + tx * f0, ny * f1 + ty * f0, nz * f1 + tz * f0) || 1; row.push(M.v([cx + nx * r * f1, cy + ny * r * f1, cz + nz * r * f1], [(nx * f1 + tx * f0) / m, (ny * f1 + ty * f0) / m, (nz * f1 + tz * f0) / m], k / K, (L + r * f0) / 0.7, [0, pack(flex(q), q.limb), q.r, q.y], [...f.bark, 0.55])); }
+        for (let k = 0; k < K; k++) M.i.push(prev[k], row[k], prev[k + 1], prev[k + 1], row[k], row[k + 1]); prev = row; } }
   }
 }
 // The leaves are the same in every form of a tree. Near by there are count sprays of them; with distance those after the
