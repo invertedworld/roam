@@ -54,8 +54,10 @@ void main(){
   // rain: wet ground is darker, hollows fill, water runs down the paths and gullies
   float soak=max(uWet,smoothstep(.62,.9,wet)*.55); c*=mix(1.,mix(.72,.5,earth),soak); gloss=mix(gloss,.42,soak*(.35+.65*earth));
   float flat_=smoothstep(.93,.985,vN.y), low=smoothstep(.6-.26*uPuddle,.52-.26*uPuddle,n2.r*.75+fine*.12+.12), pud=uPuddle*low*flat_*clamp(pa*1.2+b*.8+smoothstep(.72,.92,wet)*.5*(1.-wood),0.,1.)*(1.-smoothstep(120.,300.,D));
-  float run=uRunoff*max(pa,b)*(1.-flat_)*smoothstep(.5,.62,texture2D(uNoise,vec2(p.x+p.y,p.x-p.y)/23.+vec2(0,-uTime*.05)).b)*near; pud=max(pud,run*.6);
-  vec3 R=c; if(pud>.01){ N=normalize(mix(N,vec3(0,1,0),pud*.95)); if(uRain>.02&&D<30.){ vec2 q=p*3.5, i=floor(q); vec2 h=h22(mod(i,512.)+floor(uTime*1.7+h12(i))*3.1); float t=fract(uTime*1.7+h12(i)), r=length(q-i-.3-.4*h), w=sin((r-t*.45)*42.)*exp(-abs(r-t*.45)*16.)*(1.-t)*step(h.x,uRain); N.xz+=normalize(q-i-.3-.4*h+1e-4)*w*.35*pud; N=normalize(N); } c=mix(c,c*.42,pud); gloss=mix(gloss,.97,pud); }
+  float run=0.; if(uRunoff>.01&&near>0.){ vec2 dn=vN.xz/(length(vN.xz)+1e-4); float s=uTime*.4, t0=fract(s), t1=fract(s+.5); vec2 p0=p-dn*t0*1.6, p1=p-dn*t1*1.6+7.3; float a0=smoothstep(.5,.62,texture2D(uNoise,vec2(p0.x+p0.y,p0.x-p0.y)/23.).b), a1=smoothstep(.5,.62,texture2D(uNoise,vec2(p1.x+p1.y,p1.x-p1.y)/23.).b); run=uRunoff*max(pa,b)*(1.-flat_)*(a0*(1.-abs(2.*t0-1.))+a1*(1.-abs(2.*t1-1.)))*near; }
+  /* runoff runs downhill: two staggered phases each carry the pattern down the slope and fade out before they jump back */
+  pud=max(pud,run*.6);
+  vec3 R=c; if(pud>.01){ N=normalize(mix(N,mix(normalize(vN),vec3(0,1,0),flat_),pud*.95)); if(uRain>.02&&D<30.){ vec2 q=p*3.5, i=floor(q); vec2 h=h22(mod(i,512.)+floor(uTime*1.7+h12(i))*3.1); float t=fract(uTime*1.7+h12(i)), r=length(q-i-.3-.4*h), w=sin((r-t*.45)*42.)*exp(-abs(r-t*.45)*16.)*(1.-t)*step(h.x,uRain); N.xz+=normalize(q-i-.3-.4*h+1e-4)*w*.35*pud; N=normalize(N); } c=mix(c,c*.42,pud); gloss=mix(gloss,.97,pud); }
   // hoar frost on the turf, and snow where the ground is flat enough to hold it, thinner under trees and on bare rock faces
   if(uSnow.z>.01){ float f=uSnow.z*(1.-wood*.7)*(1.-earth*.5)*smoothstep(.3,.6,n3.g*.5+n2.r*.5+uSnow.z*.4); c=mix(c,vec3(.5,.54,.58)*(.85+.3*fine),f*.75); }
   if(uDamp.x>.01){ float d=uDamp.x*(1.-earth*.8)*(1.-wood*.6)*(1.-he*.4); c=mix(c,c*.8+vec3(.035,.045,.055),d*.7); gloss=mix(gloss,.34,d*.6); }   /* dew: a grey sheen over the turf */
