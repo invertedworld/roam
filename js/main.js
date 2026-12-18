@@ -20,6 +20,8 @@ import { createShare, decodeScene } from './share.js';
 import * as travel from './travel.js';
 import { createAttract } from './attract.js';
 import { gpu } from './gpu.js';
+import { Trails } from './trails.js';
+import { PLANTS } from './landscape.js';
 
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search), store = { get: (k, d) => { try { const v = localStorage.getItem('albion.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('albion.' + k, JSON.stringify(v)); } catch {} } };
 // a shared scene carries its seed, so it is read before anything is made
@@ -73,7 +75,7 @@ function origin() { const a = Math.round(me.x / 4096) * 4096, b = Math.round(me.
 function walk(dt) {
   let f = (key.KeyW || key.ArrowUp ? 1 : 0) - (key.KeyS || key.ArrowDown ? 1 : 0) - pad.y, s = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0) + pad.x; const l = Math.hypot(f, s); if (l > 1) { f /= l; s /= l; } me.yaw += ((key.KeyQ || key.ArrowLeft ? 1 : 0) - (key.KeyE || key.ArrowRight ? 1 : 0)) * dt * 1.7;
   if (stroll.on) { if (l > 0.05 || key.Space || key.PadUp || me.fly) strollOff(); else { steer(dt); f = 1; s = 0; } }
-  const run = key.ShiftLeft || key.ShiftRight || key.PadRun || (stroll.on && stroll.goal && Math.hypot(stroll.goal[0] - me.x, stroll.goal[1] - me.z) > 25) || l > 0.97 && pad.run, wy = stroll.on ? stroll.head : me.yaw, sy = Math.sin(wy), cy = Math.cos(wy), dx = -sy * f + cy * s, dz = -cy * f - sy * s, gh = ground.heightAt(me.x, me.z); if (gh === null) return;
+  const run = key.ShiftLeft || key.ShiftRight || key.PadRun || (stroll.on && stroll.join && Math.hypot(stroll.join.x - me.x, stroll.join.z - me.z) > 25) || l > 0.97 && pad.run, wy = stroll.on ? stroll.head : me.yaw, sy = Math.sin(wy), cy = Math.cos(wy), dx = -sy * f + cy * s, dz = -cy * f - sy * s, gh = ground.heightAt(me.x, me.z); if (gh === null) return;
   if (me.fly) {
     const v = run ? (key.ControlLeft || key.PadFast ? 180 : 60) : 16, up = (key.Space || key.PadUp ? 1 : 0) - (key.KeyZ || key.KeyC || key.PadDown ? 1 : 0), cp = Math.cos(me.pitch), k = 1 - Math.exp(-dt * 4); me.vx += ((-sy * f * cp + cy * s) * v - me.vx) * k; me.vz += ((-cy * f * cp - sy * s) * v - me.vz) * k; me.vy += ((Math.sin(me.pitch) * f + up * 0.7) * v - me.vy) * k; me.x += me.vx * dt; me.y += me.vy * dt; me.z += me.vz * dt; const g = ground.heightAt(me.x, me.z) ?? gh; me.y = clamp(me.y, g + 0.3, g + 620); return;
   }
@@ -86,40 +88,67 @@ function walk(dt) {
   const sp = Math.hypot(me.vx, me.vz); if (me.floor) { const a = me.stride; me.stride += sp * dt / (run ? 1.35 : 0.78); if (Math.floor(a) !== Math.floor(me.stride)) sound.step({ ...(ground.coverAt(me.x, me.z) || {}), water: w2 && w2.y > me.y + 0.04 }, weather.wet, run); } me.bob *= Math.exp(-dt * 7); me.eye += ((me.crouch ? 0.75 : 1.65) - me.eye) * Math.min(1, dt * 8);
 }
 /* ---------- the walk along the paths ----------
-   The walker follows the footpaths by itself: it looks along a fan of bearings ahead for the path, keeps to the one it is on,
-   takes one way or the other at a fork as its mood of the moment leans, and turns back only where a path ends. Off a path it
-   goes to the nearest. The view turns with the way, except for a few seconds after one looks about. */
-const stroll = { on: false, head: 0, aim: 0, lean: 0, leanT: 0, t: 0, goal: null, looked: -1e9, seek: 0, chk: 0, at: [0, 0], free: 0 };
+   The walker follows the footpaths by their waypoints (trails.js): from each to the next, at a junction along the branch it
+   has least lately taken and that turns least, leaning one way or the other by its mood of the moment, and back only where a
+   path ends. Off a path it goes to the nearest point of one, round trunks and away from water and steep ground. The view
+   turns with the way, except for a few seconds after one looks about. */
+const trails = new Trails(pool);
+const stroll = { on: false, next: null, head: 0, aim: 0, lean: 0, leanT: 0, t: 0, from: null, to: null, join: null, used: new Map(), looked: -1e9, chk: 0, at: [0, 0], free: 0, ban: [], gt: 0, gd: 0 };
 function footing(x, z) { const c = ground.coverAt(x, z), h = ground.heightAt(x, z); if (!c || h === null) return null; const w = water.levelAt(x, z); return { path: c.path, wet: w && w.y > h + 0.12 ? 1 : 0, h }; }
-function score(a, d0 = 2.5) {   // the worth of a bearing: path ahead, and no water, no steep ground and no trunk in the way
+function score(a, d0 = 2.5) {   // the worth of a bearing over open ground: no water, no steep ground and no trunk in the way
   let v = 0, h0 = ground.heightAt(me.x, me.z) ?? me.y; const sx = -Math.sin(a), sz = -Math.cos(a);
-  for (const d of [d0, d0 * 2, d0 * 3.4]) { const x = me.x + sx * d, z = me.z + sz * d, o = footing(x, z); if (!o) { v -= 1; continue; } v += o.path - 4 * o.wet - 3 * Math.max(0, Math.abs(o.h - h0) / d - 0.45); h0 = o.h; d0 = d; }
-  for (const list of [trees.solid, plants.solid]) for (const t of list) { const dx = t[0] - me.x, dz = t[1] - me.z, along = dx * sx + dz * sz; if (along < 0 || along > 9) continue; const off = Math.abs(dx * sz - dz * sx) - t[2] - 0.45; if (off < 0.6) v -= (1.4 - Math.max(0, off)) * (1.2 - along / 9); }
+  for (const d of [d0, d0 * 2, d0 * 3.4]) { const x = me.x + sx * d, z = me.z + sz * d, o = footing(x, z); if (!o) { v -= 1; continue; } v += 0.5 * o.path - 4 * o.wet - 3 * Math.max(0, Math.abs(o.h - h0) / d - 0.45); h0 = o.h; d0 = d; }
+  return v - blocked(a);
+}
+function blocked(a, far = 9) {   // how much stands in the way along a bearing: trunks, boulders, bushes and stones
+  let v = 0; const sx = -Math.sin(a), sz = -Math.cos(a); for (const list of [trees.solid, plants.solid]) for (const t of list) { const dx = t[0] - me.x, dz = t[1] - me.z, along = dx * sx + dz * sz; if (along < 0 || along > far) continue; const off = Math.abs(dx * sz - dz * sx) - t[2] - 0.45; if (off < 0.6) v += (1.4 - Math.max(0, off)) * (1.2 - along / far); }
   return v;
 }
-function find() {   // the nearest path, if there is one within reach, found in rings outward; past about 200 m the ground is known more coarsely
-  for (let r = 6; r <= 520; r += r < 160 ? 6 : 16) { const n = Math.min(96, 24 + r / 4 | 0); let best = null, bv = 0.35; for (let k = 0; k < n; k++) { const a = k / n * 6.2832, x = me.x + Math.cos(a) * r, z = me.z + Math.sin(a) * r, o = footing(x, z); if (o && !o.wet && o.path > bv) { bv = o.path; best = [x, z]; } } if (best) return best; } return null;
-}
 function clearing(a) { let w = 0; for (const d of [15, 40, 80]) w += ground.coverAt(me.x - Math.sin(a) * d, me.z - Math.cos(a) * d)?.wood ?? 0.5; return -w; }   // the way out of a wood
+const bearing = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z)), turn = (a, b) => ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+function onward(from, at) {   // the next waypoint after at, come to from from
+  const S = stroll, ways = at.next.filter(n => n !== from); if (!ways.length) return from; if (ways.length === 1) return ways[0];
+  const now = performance.now(), inn = bearing(from, at); let best = null, bv = -1e9;
+  for (const n of ways) { let far = n, prev = at; for (let k = 0; k < 4 && far.next.length === 2; k++) { const f = far.next[0] === prev ? far.next[1] : far.next[0]; prev = far; far = f; }   // the branch's bearing a few waypoints on
+    const t = turn(inn, bearing(at, far)), last = S.used.get(at.k + '>' + n.k), v = (Math.abs(t) > 2.3 ? -20 : 0) - 0.8 * Math.abs(t) + S.lean * t * 2 + (last ? -2.5 * Math.exp(-(now - last) / 600000) : 0) + 0.6 * Math.random(); if (v > bv) { bv = v; best = n; } }
+  S.used.set(at.k + '>' + best.k, now); return best;
+}
 function steer(dt) {
-  const S = stroll; S.free -= dt;
-  // one who has gone nowhere for two seconds is caught in the undergrowth or against a bank, and turns another way for a while
-  if ((S.chk += dt) > 2) { S.chk = 0; if (Math.hypot(me.x - S.at[0], me.z - S.at[1]) < 0.5) { S.head += (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random()); S.aim = S.head; S.goal = null; S.seek = 4; S.free = 3; } S.at = [me.x, me.z]; }
+  const S = stroll; S.free -= dt; trails.update(me.x, me.z);
+  // one who has gone nowhere for two seconds is caught against a trunk, a bank or in a thicket, turns aside for a moment, and then finds the path again
+  if ((S.chk += dt) > 2) { S.chk = 0; if (Math.hypot(me.x - S.at[0], me.z - S.at[1]) < 0.5 && S.to && !S.hopped && me.floor) { S.hopped = true; me.vy = 3.9; me.floor = false; S.at = [me.x, me.z]; return; }   // a stone or a log on the path is jumped first
+    S.hopped = false; if (Math.hypot(me.x - S.at[0], me.z - S.at[1]) < 0.5) { S.head += (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random()); S.aim = S.head; S.free = 2; S.to = S.from = null; if (S.join) { S.ban.push([S.join.x, S.join.z]); if (S.ban.length > 12) S.ban.shift(); } S.join = null; } S.at = [me.x, me.z]; }
   if (S.free > 0) return;
   S.leanT -= dt; if (S.leanT < 0) { S.leanT = 25 + Math.random() * 40; S.lean = (Math.random() - 0.5) * 0.5; }
   if ((S.t -= dt) < 0) {
-    S.t = 0.15; const here = footing(me.x, me.z), on = here && here.path > 0.25;
-    if (on) S.goal = null; else if (!S.goal && (S.seek -= 0.15) < 0) { S.goal = find(); S.seek = 2; }
-    if (S.goal && Math.hypot(S.goal[0] - me.x, S.goal[1] - me.z) < 2) S.goal = null;
-    if (!on) {   // off a path: towards the nearest one, or out of the wood while none is known, round the trunks either way
-      const to = S.goal ? Math.atan2(-(S.goal[0] - me.x), -(S.goal[1] - me.z)) : null; let best = -1e9, ba = 0;
+    S.t = 0.1; const here = { x: me.x, z: me.z };
+    if (S.to) { S.to = trails.get(S.to.k) || null; S.from = S.from && (trails.get(S.from.k) || null); S.next = S.next && (trails.get(S.next.k) || null); }   // the waypoints again, after the paths are fetched afresh
+    if (S.to && S.from) {   // along the path: to the next waypoint, and on from it when it is reached
+      const ax = S.from.x, az = S.from.z, dx = S.to.x - ax, dz = S.to.z - az, l = Math.hypot(dx, dz) || 1, off = Math.abs((me.x - ax) * dz - (me.z - az) * dx) / l;
+      if (off > 9) S.to = S.from = null;   // pushed well off it: it is found again
+      else {   // towards a point a few metres on along the path's own line, which draws the walker back to it
+        const along = () => { const dx = S.to.x - S.from.x, dz = S.to.z - S.from.z, l = Math.hypot(dx, dz) || 1; return [((me.x - S.from.x) * dx + (me.z - S.from.z) * dz) / (l * l), l]; };
+        let [t, l] = along(); for (let k = 0; k < 8 && (t >= 1 || Math.hypot(S.to.x - me.x, S.to.z - me.z) < 0.8); k++) { const n = S.next || onward(S.from, S.to); S.from = S.to; S.to = n; S.next = null; [t, l] = along(); }
+        S.next ||= onward(S.from, S.to); let L = Math.max(2.5, Math.hypot(me.vx, me.vz) * 0.8), a = S.from, b = S.to, u = clamp(t, 0, 1) + L / l;
+        if (u > 1 && S.next !== S.from) { L = (u - 1) * l; a = S.to; b = S.next; u = Math.min(1, L / (Math.hypot(b.x - a.x, b.z - a.z) || 1)); } else u = Math.min(u, 1);
+        const c = { x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u }, to = bearing(here, c); S.aim = to;
+        if (blocked(to, 4) > 0.3) { let best = -1e9; for (let q = -1.2; q <= 1.201; q += 0.15) { const v = 2.5 * Math.cos(q) - 1.5 * blocked(to + q, 4); if (v > best) { best = v; S.aim = to + q; } } }   // round whatever stands on the path
+      }
+    }
+    if (!S.to || !S.from) {
+      if (!S.join && trails.ready) { const n = trails.nearest(me.x, me.z, 600, S.ban); if (n && n.a && n.b) { if (n.d < 2.5) { const fwd = Math.cos(turn(S.head, bearing(n.a, n.b))) > 0; S.from = fwd ? n.a : n.b; S.to = fwd ? n.b : n.a; S.next = null; S.aim = bearing(here, S.to); return; } S.join = n; S.gt = 0; S.gd = n.d; } }
+      if (S.join) {   // to the nearest path, round trunks, water and steep ground; one that comes no nearer in five seconds is given up for another
+        const d = Math.hypot(S.join.x - me.x, S.join.z - me.z); if (d < 2.5) { S.join = null; return; }
+        if ((S.gt += 0.1) > 5) { if (d > S.gd - 2) { S.ban.push([S.join.x, S.join.z]); if (S.ban.length > 12) S.ban.shift(); S.join = null; } S.gt = 0; S.gd = d; }
+      }
+      const to = S.join ? bearing(here, S.join) : null; let best = -1e9, ba = 0;
       for (let a = -Math.PI; a < Math.PI; a += 0.13) { const h = S.head + a, v = score(h) * 0.6 + (to !== null ? 2.5 * Math.cos(h - to) : 1.2 * clearing(h)) - 0.15 * Math.abs(a); if (v > best) { best = v; ba = a; } } S.aim = S.head + ba;
-    } else { let best = -1e9, ba = 0; for (let a = -1.5; a <= 1.501; a += 0.1) { const v = score(S.head + a) - 0.3 * Math.abs(a) + S.lean * a; if (v > best) { best = v; ba = a; } } if (best < 0.4) { const v = score(S.head + Math.PI); ba = v > best ? Math.PI : ba; } S.aim = S.head + ba; }
+    }
   }
-  let d = ((S.aim - S.head + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; if (Math.abs(d) > 2.5) { S.head += d; d = 0; } S.head += clamp(d * Math.min(1, dt * 4), -dt * 1.1, dt * 1.1);
-  if (performance.now() - S.looked > 4000) { const e = ((S.head - me.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; me.yaw += e * Math.min(1, dt * 1.4); me.pitch += (-0.06 - me.pitch) * Math.min(1, dt * 1.2); }
+  let d = turn(S.head, S.aim); if (Math.abs(d) > 2.5) { S.head += d; d = 0; } const w = Math.max(1.3, Math.hypot(me.vx, me.vz) / 1.4); S.head += clamp(d * Math.min(1, dt * 4), -dt * w, dt * w);   // a quicker walker turns quicker, or it would circle a waypoint it could not reach
+  if (performance.now() - S.looked > 4000) { const e = turn(me.yaw, S.head); me.yaw += e * Math.min(1, dt * 1.4); me.pitch += (-0.06 - me.pitch) * Math.min(1, dt * 1.2); }
 }
-function strollOn() { if (me.fly) toggleFly(false); Object.assign(stroll, { on: true, head: me.yaw, aim: me.yaw, goal: null, t: 0, seek: 0, leanT: 0, looked: -1e9, chk: 0, at: [me.x, me.z], free: 0 }); $('walk').setAttribute('aria-pressed', true); note('Walking along the paths'); }
+function strollOn() { if (me.fly) toggleFly(false); Object.assign(stroll, { on: true, next: null, head: me.yaw, aim: me.yaw, from: null, to: null, join: null, t: 0, leanT: 0, looked: -1e9, chk: 0, at: [me.x, me.z], free: 0, ban: [], gt: 0 }); trails.update(me.x, me.z); $('walk').setAttribute('aria-pressed', true); note('Walking along the paths'); }
 function strollOff() { if (!stroll.on) return; stroll.on = false; $('walk').setAttribute('aria-pressed', false); note('Walking by hand'); }
 function toggleFly(on = !me.fly) { me.fly = on; me.floor = false; me.vy = on ? 6 : 0; if (on) me.y = Math.max(me.y, (ground.heightAt(me.x, me.z) ?? me.y) + 2.5) + (me.eye - 1.65); note(on ? 'Flying' : 'Landing'); }
 function home() { if (!me.start) return; strollOff(); me.x = me.start.x; me.z = me.start.z; me.yaw = me.start.yaw; me.pitch = 0; me.fly = false; me.vx = me.vy = me.vz = 0; me.y = ground.heightAt(me.x, me.z) ?? me.y; }
@@ -130,7 +159,7 @@ const clock = () => { const h = ((hour % 24) + 24) % 24, m = Math.floor(h * 60 +
 const kinds = [null, ...Object.keys(KINDS)]; for (const k of kinds.slice(1)) $('wx').add(new Option(KINDS[k].name, k));
 const nextWeather = back => { const i = kinds.indexOf(weather.manual); setWeather(kinds[(i + (back ? kinds.length - 1 : 1)) % kinds.length]); };
 function setWeather(k) { weather.set(k); weather.jump(hour, sky.sun?.y ?? 0.5); weather.frame(0, U); sky.set(weather.now, hour); sky.row = 0; sky.warm = false; sky.step(true); sky.step(true); eyeNew = 3; rays.seen = false; still = 0; $('wx').value = k || ''; note(k ? KINDS[k].name : 'Weather changes by itself'); }
-const panel = on => { const p = $('panel'); p.hidden = on === undefined ? !p.hidden : !on; if (!p.hidden) { document.exitPointerLock?.(); for (const k in key) key[k] = false; } else $('scene').focus(); };
+const panel = on => { const p = $('panel'); p.hidden = on === undefined ? !p.hidden : !on; $('toast').classList.remove('on'); if (!p.hidden) { document.exitPointerLock?.(); for (const k in key) key[k] = false; } else $('scene').focus(); };
 // another hour at once: its light, its sky, its haze and the eye's adjustment to them
 // the season: the sun's course, the leaves and the plants, the cold, and what lies on the ground
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'], DEC = { spring: 0.17, summer: 0.38, autumn: -0.16, winter: -0.4 };
@@ -181,10 +210,13 @@ function gamepad() {
 /* ---------- the note on weak graphics, shown on the first visit ---------- */
 const GPU_ADJ = "Graphics settings have been adjusted to suit your system's capabilities. You can adjust these settings in the help panel (press H).";
 const GPU_TEXT = { none: ['No graphics processor', GPU_ADJ], low: ['Built-in graphics', GPU_ADJ] };
+// on a desktop, a greeting naming the help key once the world is on the screen, though not on arriving at a shared scene
+let toastT; const toast = (text, ms = 1600) => { const el = $('toast'); el.textContent = text; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms); };
+const welcome = () => { if (!touch && !shared && !travel.going() && !q.has('test')) toast('Welcome! Press H for help', 6000); };
 function gpuNote() {
-  const t = GPU_TEXT[G.tier], box = $('gpu'), g = k => box.querySelector(`[data-g=${k}]`); if (!t || (G.tier === 'low' && touch) || q.has('test') || store.get('gpuNote', false)) return;
+  const t = GPU_TEXT[G.tier], box = $('gpu'), g = k => box.querySelector(`[data-g=${k}]`); if (!t || (G.tier === 'low' && touch) || q.has('test') || store.get('gpuNote', false)) return welcome();
   $('gpuH').textContent = t[0]; g('text').textContent = t[1]; g('chip').textContent = G.name; g('chip').hidden = !G.name; document.exitPointerLock?.(); for (const k in key) key[k] = false; box.hidden = false; g('ok').focus();
-  g('ok').onclick = () => { box.hidden = true; store.set('gpuNote', true); cv.focus(); };
+  g('ok').onclick = () => { box.hidden = true; store.set('gpuNote', true); cv.focus(); welcome(); };
 }
 
 /* ---------- the camera, the gallery and the Art Studio ---------- */
@@ -239,11 +271,14 @@ async function begin() {
   if (q.has('season')) setSeason(q.get('season'), true); if (q.has('wx')) { weather.set((q.get('wx') in KINDS ? q.get('wx') : null)); } weather.pick(); if (!old) for (let i = 0; i < (q.has('wx') ? 40 : 1); i++) weather.update(0.1, hour, Sky.sunAt(hour, new THREE.Vector3()).y, [0, 0], i === 0); origin(); const t0 = performance.now(); let h = null;
   for (;;) { ground.update(me.x, me.fly && h !== null ? h + me.y : (h ?? 60) + 2, me.z, 8200); trees.update(me.x, h ?? 60, me.z); water.update(me.x, me.z); h = ground.heightAt(me.x, me.z); const t = performance.now() - t0, done = ground.missing === 0 && trees.missing === 0 && h !== null; cutting = true; if (done || t > 45000) break; await new Promise(r => setTimeout(r, 60)); }
   if (!old && !q.has('at')) {                             // a place to stand with nothing growing in front of the face
-    const bush = []; for (const t of trees.tiles.values()) if (t.a) for (let o = 0; o < t.a.length; o += 8) { const x = t.x + t.a[o], z = t.z + t.a[o + 2]; if (Math.abs(x - s.x) < 60 && Math.abs(z - s.z) < 60) bush.push([x, z]); } let top = -1e9, at = [s.x, s.z]; const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+    // the tall plants near by are fetched first, so that the place chosen has none of them before the face either
+    const look = new THREE.Vector3(0, 0, -1); for (let k = 0; k < 60; k++) { plants.update(s.x, (h ?? 0) + 1.6, s.z, 1, look); plants.dirty = true; let miss = 0; for (const t of plants.tiles.values()) if (!t.a && Math.abs(t.x + 16 - s.x) < 80 && Math.abs(t.z + 16 - s.z) < 80) miss++; if (!miss) break; await new Promise(r => setTimeout(r, 60)); }
+    const bush = [], TALL = new Set(['fern', 'bracken', 'bramble', 'nettle', 'reed', 'rush', 'iris'].map(n => PLANTS.indexOf(n))); for (const t of plants.tiles.values()) if (t.a) for (let o = 0; o < t.a.length; o += 8) if (TALL.has(t.a[o + 3])) { const x = t.x + t.a[o], z = t.z + t.a[o + 2]; if (Math.abs(x - s.x) < 60 && Math.abs(z - s.z) < 60) bush.push([x, z]); }
+    for (const t of trees.tiles.values()) if (t.a) for (let o = 0; o < t.a.length; o += 8) { const x = t.x + t.a[o], z = t.z + t.a[o + 2]; if (Math.abs(x - s.x) < 60 && Math.abs(z - s.z) < 60) bush.push([x, z]); } let top = -1e9, at = [s.x, s.z]; const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
     for (let k = 0; k < 90; k++) { const r = 2.6 * Math.sqrt(k), a = k * 2.4, x = s.x + r * Math.cos(a), z = s.z + r * Math.sin(a); let v = -r * 0.06; for (const b of bush) { const dx = b[0] - x, dz = b[1] - z, d = Math.hypot(dx, dz), c = (dx * fx + dz * fz) / (d + 0.01); if (d < 5) v -= 3; else if (c > 0.6) v -= 14 / (d * d * 0.2 + 4); } const c = ground.coverAt(x, z); if (c && (c.rock > 0.1 || c.gravel > 0.1)) v -= 4; if (v > top) { top = v; at = [x, z]; } }
     me.x = s.x = at[0]; me.z = s.z = at[1]; h = ground.heightAt(me.x, me.z) ?? h;
   }
-  me.y = me.fly ? (old ? old.y : h + me.y) : h; plants.update(me.x, me.y + 1.6, me.z, 1, new THREE.Vector3(0, 0, -1)); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); U.uCloudY.value = h; ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (shared) history.replaceState(null, '', '?seed=' + encodeURIComponent(seed)); requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov))); setTimeout(gpuNote, 1800);
+  me.y = me.fly ? (old ? old.y : h + me.y) : h; plants.update(me.x, me.y + 1.6, me.z, 1, new THREE.Vector3(0, 0, -1)); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); U.uCloudY.value = h; ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (shared) history.replaceState(null, '', '?seed=' + encodeURIComponent(seed)); requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov))); setTimeout(gpuNote, 600);
 }
-window.__albion = { G, stroll, strollOn, strollOff, rays, lowMist, attract, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
+window.__albion = { G, trails, stroll, strollOn, strollOff, rays, lowMist, attract, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
 requestAnimationFrame(frame); begin();

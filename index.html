@@ -19,6 +19,7 @@ h1,h2{font-family:'Hoefler Text','Iowan Old Style',Palatino,'Book Antiqua',Georg
 #load b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--plaster)}
 #note{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);padding:7px 16px;background:var(--panel);border-radius:3px;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
 #note.on{opacity:1}
+.toast{position:fixed;z-index:4;top:33.3%;left:50%;transform:translate(-50%,calc(-50% - 6px));padding:9px 16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);font-size:.92rem;pointer-events:none;opacity:0;transition:opacity .25s,transform .25s}.toast.on{opacity:1;transform:translate(-50%,-50%)}body.attract .toast{visibility:hidden}
 #attract{position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;transform-origin:50% 50%}body.attract{cursor:none}body.attract :is(#note,#compass,#menu,#stick,#perf){visibility:hidden}
 #panel{position:fixed;top:max(16px,calc(50% - 390px));left:50%;transform:translateX(-50%);width:min(880px,calc(100vw - 32px));max-height:calc(100% - 32px);box-sizing:border-box;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 26px 24px;backdrop-filter:blur(10px)}.tab{display:grid;grid-template-columns:1fr 1fr;gap:6px 40px;align-content:start}#panel nav{display:flex;gap:4px;margin:0 auto 0 28px}#panel nav button{border-color:transparent;background:none}#panel nav button[aria-selected=true]{border-color:var(--line);background:rgba(255,255,255,.1);color:var(--on)}
 #panel[hidden]{display:none}#panel header{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}#panel h1{font-size:1.7rem;letter-spacing:.04em}#panel h2{font-size:1.1rem;margin:12px 0 6px;color:var(--on)}
@@ -35,7 +36,7 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 <body>
 <canvas id="scene" tabindex="0" aria-label="The countryside"></canvas>
 <canvas id="compass" hidden></canvas>
-<div id="perf" hidden></div><div id="note" role="status"></div><div id="stick"><i></i></div><button id="menu" aria-label="Settings">☰</button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div><div id="perf" hidden></div><div id="note" role="status"></div><div id="stick"><i></i></div><button id="menu" aria-label="Settings">☰</button>
 <div id="panel" hidden role="dialog" aria-label="Settings">
 <header><h1>Roam</h1><nav role="tablist" aria-label="Settings"><button role="tab" id="t-env" aria-controls="p-env">Environment</button><button role="tab" id="t-keys" aria-controls="p-keys">Controls</button><button role="tab" id="t-gfx" aria-controls="p-gfx">Graphics</button></nav><button id="close">Close</button></header>
 <div class="tab" role="tabpanel" id="p-env" aria-labelledby="t-env">

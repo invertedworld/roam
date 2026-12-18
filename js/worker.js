@@ -11,6 +11,7 @@ onmessage = e => {
   else if (m.t === 'water') { r = L.water(m.x, m.z, m.size); if (r) move = [r.pos.buffer, r.flow.buffer, r.idx.buffer, r.foam.buffer, r.falls.buffer]; }
   else if (m.t === 'trees') { r = L.trees(m.x, m.z); move = [r.buffer]; }
   else if (m.t === 'plants') { r = L.plants(m.x, m.z); move = [r.buffer]; }
+  else if (m.t === 'paths') { r = L.paths(m.x0, m.z0, m.x1, m.z1); move = [r.buffer]; }
   else if (m.t === 'none') r = 0;
   else if (m.t === 'start') r = L.findStart(m.tx, m.tz);
   else if (m.t === 'probe') r = L.probe(m.x, m.z);

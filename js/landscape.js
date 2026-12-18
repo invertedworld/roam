@@ -346,6 +346,14 @@ export function brook(x, z, r, len = 130) {
   return null;
 }
 // one point, for finding a place to stand
+// the pieces of path within a box, as ax, az, bx, bz; a path is held by the tile its middle lies in, and may reach some way beyond it
+export function paths(x0, z0, x1, z1) {
+  const out = []; for (let j = Math.floor((z0 - 900) / TILE); j <= Math.floor((z1 + 900) / TILE); j++) for (let i = Math.floor((x0 - 900) / TILE); i <= Math.floor((x1 + 900) / TILE); i++) {
+    const t = tiles.get(tileKey(i, j)); if (!t) continue; const p = t.paths;
+    for (let q = 0; q < p.length; q += PSEG) if (Math.max(p[q], p[q + 2]) >= x0 && Math.min(p[q], p[q + 2]) <= x1 && Math.max(p[q + 1], p[q + 3]) >= z0 && Math.min(p[q + 1], p[q + 3]) <= z1) out.push(p[q], p[q + 1], p[q + 2], p[q + 3]);
+  }
+  return new Float64Array(out);
+}
 export function probe(x, z) { const o = new Region(x - 1, z - 1, 2, 0.5).at(x, z, {}); return o; }
 // open ground beside a path with a stream near and a view: where a visitor first stands
 export function findStart(tx, tz) {
