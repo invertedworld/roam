@@ -111,8 +111,8 @@ export class Region {
     if (b) {
       let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0; const L = b[0];
       for (let k = 0; k < L.length; k++) {
-        const i = L[k], ax = S[i], az = S[i + 1], ex = S[i + 4] - ax, ez = S[i + 5] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1);
-        const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + 1.5 * Math.max(0, d - hw)); if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
+        const i = L[k], ax = S[i], az = S[i + 1], ex = S[i + 4] - ax, ez = S[i + 5] - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), t = clamp(t0, 0, 1);
+        const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A && (t0 > -0.05 || d < hw)) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + 1.5 * Math.max(0, d - hw)); if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
       }
       if (bi >= 0) {
         const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
@@ -133,6 +133,8 @@ export class Region {
         const i = gi, hw0 = lerp(S[i + 3], S[i + 7], gt), hw = Math.max(hw0, c * 0.7), a = S[i + 9] / STREAM_A, near = smooth(0, 2.5, q), e = (0.12 + 0.85 * a * a) * Math.min(1, hw0 / hw) * near, wd = 0.5 + 1.5 * a, t = 1 - smooth(0, wd + hw, gd);
         h -= e * t; bare = Math.max(bare, t * t * (0.25 + 0.6 * a) * (1 - wood * 0.5) * near); if (bi < 0) { sw = hw0; area = S[i + 9]; level = h + e * t - e + 0.02; }
       }
+      // (each piece of stream counts only beside and below itself, never up the slope behind where it begins: the pool at the
+      //  foot of a fall would otherwise cut the ground away from either side of the stream above it, and leave that on a ridge)
       if (q > 0 && cap < h) h = cap;                        // no bank is steeper than earth will stand, nor the point of land between two streams
       if (b[1].length && q > -0.2) {
         let pd = 1e9, pi = -1; for (const i of b[1]) {

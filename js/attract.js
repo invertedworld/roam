@@ -28,7 +28,7 @@ export function createAttract(o) {
   async function cut(work) {
     await frame(); el.style.transition = 'none'; el.style.opacity = 1; el.style.transform = 'scale(1)'; void el.offsetWidth;
     el.style.transition = 'transform 40s linear'; el.style.transform = 'scale(1.15)';
-    await work(); await new Promise(r => setTimeout(r, 800));
+    await work(); await new Promise(r => setTimeout(r, 300));
     el.style.transition = `opacity ${FADE}s ease-in-out, transform 40s linear`; el.style.opacity = 0;
   }
   function after(canvas) {                                // called straight after each frame is drawn, while its picture is whole

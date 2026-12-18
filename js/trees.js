@@ -228,7 +228,8 @@ export class Trees {
   }
   // the leaves of another season, and the pictures of the distant trees taken again with them
   setSeason(season, renderer) {
-    if (season === this.season) return; this.season = season; const old = this.leafTex.value; this.leafTex.value = leafSheet(season).texture(); old.dispose(); this.bare.value = season === 'winter' ? 1 : 0;
+    // each season's leaves are drawn once, and kept
+    if (season === this.season) return; this.season = season; const kept = this.kept ??= { summer: this.leafTex.value }; this.leafTex.value = kept[season] ??= leafSheet(season).texture(); this.bare.value = season === 'winter' ? 1 : 0;
     this.col.dispose(); this.nor.dispose(); this.capture(renderer); this.impU.uCol.value = this.col.texture; this.impU.uNor.value = this.nor.texture;
   }
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; for (const t of this.tiles.values()) if (t.u) this.place(t); this.last.set(1e9, 0, 0); }
