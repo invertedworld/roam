@@ -139,7 +139,7 @@ export class Region {
           const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), d = Math.hypot(x - ax - ex * t, z - az - ez * t) / P[i + 4]; if (d < pd) { pd = d; pi = i; }
         }
         if (pi >= 0) {
-          const hw = P[pi + 4], d = pd * hw, e = Math.max(hw, c * 0.62) * (1 + 0.3 * gnoise(x / 2.3, z / 2.3, 228)), t = (1 - smooth(e * 0.55, e * 1.6, d)) * P[pi + 5] * Math.min(1, 1.15 * hw / Math.max(hw, c * 0.5));
+          const hw = P[pi + 4], d = pd * hw; PD = d; const e = Math.max(hw, c * 0.62) * (1 + 0.3 * gnoise(x / 2.3, z / 2.3, 228)), t = (1 - smooth(e * 0.55, e * 1.6, d)) * P[pi + 5] * Math.min(1, 1.15 * hw / Math.max(hw, c * 0.5));
           path = t * smooth(-0.2, 0.3, q); h -= path * (0.07 + 0.2 * smooth(0.1, 0.4, slope) + 0.16 * smooth(0.45, 0.8, wet)) * (1 - rock) * (q < 4 ? smooth(0, 4, q) : 1);
         }
       }
@@ -149,7 +149,7 @@ export class Region {
       const up = h - lv, d = up > 0 ? up / Math.max(slope, 0.06) : Math.max(up * 3, -30); gravel = Math.max(gravel, (1 - smooth(0.25, 0.9, Math.abs(up) - 0.35 * gnoise(x / 9, z / 9, 242))) * smooth(-0.35, 0.15, gnoise(x / 70, z / 70, 243)), up < 0 ? 0.6 : 0);
       if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
     }
-    o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
+    o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
     o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; return o;
   }
 }
@@ -275,6 +275,9 @@ export function trees(x0, z0) {
 export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
+let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
+// plants that stand tall or spread wide, kept back from the paths so that they do not grow across them
+const SPREAD = new Set(['bracken', 'fern', 'bramble', 'nettle', 'foxglove', 'parsley', 'thistle', 'reed', 'rush', 'iris', 'log', 'garlic', 'bilberry', 'heather'].map(n => PLANTS.indexOf(n)));
 export function plants(x0, z0) {
   const out = [], R = new Region(x0, z0, PLANT_TILE, 0.5), st = 0.8, a0 = Math.ceil(x0 / st), b0 = Math.ceil(z0 / st);
   for (let j = b0; j * st < z0 + PLANT_TILE; j++) for (let i = a0; i * st < x0 + PLANT_TILE; i++) {
@@ -296,6 +299,7 @@ export function plants(x0, z0) {
         [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, (1.5 * edge + 1.6 * bank + 0.5 * damp * (1 - w) + 0.3 * w * damp) * (1 - o.moor) * up * smooth(0.25, 0.5, p(13, 345) + 0.45 * p(4, 353))],
         [PL.heather, o.moor * (1 - 0.8 * damp) * 1.6 * smooth(-0.3, 0.1, p(41, 346) + 0.5 * p(9, 347))], [PL.bilberry, o.moor * 0.45 * smooth(-0.1, 0.3, p(26, 348)) + 0.1 * w * o.rough], [PL.cotton, o.moor * damp * 0.5 * smooth(0, 0.3, p(19, 349))],
         [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w]];
+      const clear = smooth(1.3, 2.8, o.pd); if (clear < 1) for (const e of list) if (SPREAD.has(e[0])) e[1] *= clear; else if (e[0] === PL.stone) e[1] *= smooth(0.9, 1.8, o.pd);
       let t = 0; for (const e of list) t += Math.max(0, e[1]); if (r < Math.min(0.96, t)) s = choose(k, list); if (s === PL.stone) sc = 0.3 + 1.2 * hash(i, j, 325) ** 3; else if (s === PL.nettle) sc = 0.8 + 0.6 * hash(i, j, 325);
     }
     if (s >= 0) { const c = v => clamp(Math.round((v + 1) * 127), 0, 254); out.push(x - x0, o.h, z - z0, s, sc, hash(i, j, 326) * 6.2832, hash(i, j, 327), c(-V.gx) * 256 + c(-V.gz)); }

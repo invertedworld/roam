@@ -8,7 +8,7 @@ import { U } from './gfx.js';
 import { hash, clamp, lerp, smooth, gnoise } from './util.js';
 const S = (name, cover, heap, base, depth, cirrus, rain, wind, mist, haze, dark, temp, hours, o = {}) => ({ name, v: { cover, heap, base, depth, cirrus, rain, wind, mist, haze, dark, temp, thunder: 0, showers: 0, snow: 0, ...o }, hours });
 export const KINDS = {
-  fine: S('Fine', 0.17, 1, 1350, 480, 0.2, 0, 0.14, 0, 0.35, 0, 19, 9), fair: S('Fair', 0.34, 1, 1150, 900, 0.3, 0, 0.32, 0, 0.2, 0.1, 17, 8), high: S('High cloud', 0.16, 0.6, 1500, 400, 0.95, 0, 0.28, 0, 0.5, 0, 16, 4), overcast: S('Overcast', 0.93, 0.3, 850, 900, 0.3, 0, 0.36, 0.02, 0.6, 0.4, 13, 4),
+  clear: S('Clear sky', 0, 0, 1350, 480, 0, 0, 0.12, 0, 0.3, 0, 20, 9), fine: S('Fine', 0.17, 1, 1350, 480, 0.2, 0, 0.14, 0, 0.35, 0, 19, 9), fair: S('Fair', 0.34, 1, 1150, 900, 0.3, 0, 0.32, 0, 0.2, 0.1, 17, 8), high: S('High cloud', 0.16, 0.6, 1500, 400, 0.95, 0, 0.28, 0, 0.5, 0, 16, 4), overcast: S('Overcast', 0.93, 0.3, 850, 900, 0.3, 0, 0.36, 0.02, 0.6, 0.4, 13, 4),
   rain: S('Rain', 1, 0.15, 560, 1900, 0, 0.5, 0.5, 0.12, 0.9, 0.7, 11, 5), drizzle: S('Drizzle', 1, 0.05, 330, 700, 0, 0.16, 0.22, 0.4, 1, 0.45, 12, 4), squall: S('Heavy rain', 1, 0.5, 520, 2800, 0, 1, 0.95, 0.16, 0.9, 1, 10, 2), showers: S('Showers', 0.44, 1, 800, 2100, 0.15, 0, 0.55, 0, 0.1, 0.45, 12, 9, { showers: 1 }), thunder: S('Thunderstorm', 0.86, 0.85, 700, 3400, 0.2, 0.85, 0.55, 0.06, 0.6, 1, 16, 3, { thunder: 1 }), mist: S('Mist', 0.3, 0.7, 1200, 450, 0.2, 0, 0.03, 1, 0.8, 0, 9, 3),
   snow: S('Snow', 1, 0.1, 450, 1500, 0, 0.38, 0.28, 0.12, 0.85, 0.5, -4, 5, { snow: 1 })
 };

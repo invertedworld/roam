@@ -334,22 +334,44 @@ function finish(s, tx, tz) {
 
 /* ---------- paths ----------
    Paths join points scattered about 560 m apart. Each takes the easiest way between its ends over the tile's ground:
-   it goes round steep slopes, crosses a stream where it is small and does not cross a large river. */
+   it goes round steep slopes, crosses a stream where it is small and does not cross a large river. Which points are
+   joined is settled by formula alone, the same in every tile, so that no path ends: a link that would cross a large river
+   is not made, and a point left with fewer than two links takes the next of its others until it has two. */
 const PS = 560;
 export function pathNode(i, j) { return [(i + 0.5 + (hash(i, j, 170) - 0.5) * 0.74) * PS, (j + 0.5 + (hash(i, j, 171) - 0.5) * 0.74) * PS]; }
+const LINK = [[1, 0], [0, 1], [1, 1]];                    // the links a point makes to the east, the south and the south-east
+const crossings = (ax, az, bx, bz, cx, cz, dx, dz) => { const d = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx); if (!d) return 0; const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / d, u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / d; return t >= 0 && t < 1 && u >= 0 && u < 1 ? 1 : 0; };
+const fords = new Map();
+function overRiver(i, j, e) {                             // whether link e of point (i, j) has a large river between its ends
+  const key = i + ',' + j + ',' + e; let r = fords.get(key); if (r !== undefined) return r;
+  const a = [...bend(...pathNode(i, j))], b = [...bend(...pathNode(i + LINK[e][0], j + LINK[e][1]))], k0 = Math.floor((Math.min(a[1], b[1]) - 2700) / RS), k1 = Math.ceil((Math.max(a[1], b[1]) + 2700) / RS);
+  let n = 0; for (let k = k0; k <= k1; k++) { let p = riverAt(k, Math.min(a[0], b[0]) - 400); for (let t = Math.min(a[0], b[0]) - 393; t < Math.max(a[0], b[0]) + 400; t += 7) { const q = riverAt(k, t); n += crossings(a[0], a[1], b[0], b[1], p[0], p[1], q[0], q[1]); p = q; } }
+  r = n % 2 === 1; if (fords.size > 20000) fords.clear(); fords.set(key, r); return r;
+}
+const planned = (i, j, e) => !overRiver(i, j, e) && hash(i, j, 172 + e) <= (e === 2 ? 0.24 : 0.74);
+// the six links of a point: [i, j, e] of each, as the point at its western, northern or north-western end names it
+const linksOf = (i, j) => [[i, j, 0], [i, j, 1], [i, j, 2], [i - 1, j, 0], [i, j - 1, 1], [i - 1, j - 1, 2]];
+function wants(i, j, l) {                                 // whether point (i, j) takes link l to make up its two
+  const all = linksOf(i, j); let have = 0; for (const m of all) have += planned(...m); if (have >= 2) return false;
+  const spare = all.filter(m => !planned(...m) && !overRiver(...m)).sort((m, n) => hash(...m.slice(0, 2), 190 + m[2]) - hash(...n.slice(0, 2), 190 + n[2])).slice(0, 2 - have);
+  return spare.some(m => m[0] === l[0] && m[1] === l[1] && m[2] === l[2]);
+}
+export const linked = (i, j, e) => !overRiver(i, j, e) && (planned(i, j, e) || wants(i, j, [i, j, e]) || wants(i + LINK[e][0], j + LINK[e][1], [i, j, e]));
 function makePaths(s, tx, tz, live) {
-  const { N, h, x0, z0, area, sink } = s, out = [], n = N * N, cost = new Float32Array(n).fill(1e9), from = new Int32Array(n), seen = new Uint8Array(n), heap = new Heap(n * 4), touched = [];
+  const { N, h, x0, z0, area, sink } = s, out = [], n = N * N, cost = new Float32Array(n).fill(1e9), from = new Int32Array(n), seen = new Uint8Array(n), heap = new Heap(n * 6), touched = [];
   const i0 = Math.floor(tx * TILE / PS) - 1, i1 = Math.ceil((tx + 1) * TILE / PS), j0 = Math.floor(tz * TILE / PS) - 1, j1 = Math.ceil((tz + 1) * TILE / PS);
   const cellOf = p => Math.round((p[1] - z0) / CELL) * N + Math.round((p[0] - x0) / CELL);
   const wetAt = c => { if (sink[c] || s.lake[c] >= 0) return 3; for (let d = 0; d < 8; d++) { const b = c + DX[d] + DZ[d] * N; if (sink[b] || s.lake[b] >= 0) return 3; } return 0; };
+  const dry = c => { const ci = c % N, cj = (c / N) | 0; for (let r = 1; r < 40; r++) { let best = -1, bd = 1e9; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { if (Math.max(Math.abs(u), Math.abs(v)) !== r) continue; const q = c + u + v * N, d = u * u + v * v; if (ci + u < 3 || cj + v < 3 || ci + u > N - 4 || cj + v > N - 4) continue; if (d < bd && !wetAt(q)) { bd = d; best = q; } } if (best >= 0) return best; } return -1; };
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let e = 0; e < 3; e++) {
-    if (hash(i, j, 172 + e) > (e === 2 ? 0.24 : 0.74)) continue;
-    const a = pathNode(i, j), b = pathNode(i + (e !== 1), j + (e !== 0)), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-    if (mx < tx * TILE || mx >= (tx + 1) * TILE || mz < tz * TILE || mz >= (tz + 1) * TILE) continue;
-    const A = cellOf(bend(...a)), B = cellOf(bend(...b)); if (wetAt(A) || wetAt(B)) continue;
+    let a = pathNode(i, j), b = pathNode(i + (e !== 1), j + (e !== 0)); const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+    if (mx < tx * TILE || mx >= (tx + 1) * TILE || mz < tz * TILE || mz >= (tz + 1) * TILE || !linked(i, j, e)) continue;
+    let A = cellOf(bend(...a)), B = cellOf(bend(...b)); if (A < 0 || B < 0 || A >= n || B >= n) continue;
+    if (wetAt(A)) { A = dry(A); a = unbend(x0 + (A % N) * CELL, z0 + ((A / N) | 0) * CELL); } if (wetAt(B)) { B = dry(B); b = unbend(x0 + (B % N) * CELL, z0 + ((B / N) | 0) * CELL); }   // a point in water is met at the nearest dry ground
+    if (A < 0 || B < 0) continue;
     const bi = B % N, bj = (B / N) | 0; for (const c of touched) { cost[c] = 1e9; seen[c] = 0; } touched.length = 0; heap.n = 0;
     cost[A] = 0; heap.push(0, A); touched.push(A); let found = false, guard = 0;
-    while (heap.n && guard++ < 14000) {
+    while (heap.n && guard++ < 400000 && heap.n < n * 6 - 9) {
       const c = heap.pop(); if (seen[c]) continue; seen[c] = 1; if (c === B) { found = true; break; }
       const ci = c % N, cj = (c / N) | 0; if (ci < 3 || cj < 3 || ci > N - 4 || cj > N - 4) continue;
       for (let d = 0; d < 8; d++) {
@@ -361,7 +383,7 @@ function makePaths(s, tx, tz, live) {
         const v = cost[c] + w; if (v < cost[q]) { if (cost[q] > 1e8) touched.push(q); cost[q] = v; from[q] = c; heap.push(v + 0.75 * Math.hypot(q % N - bi, ((q / N) | 0) - bj), q); }
       }
     }
-    if (!found || cost[B] > 190) continue;
+    if (!found) continue;
     let pts = []; for (let c = B; c !== A; c = from[c]) pts.push(unbend(x0 + (c % N) * CELL, z0 + ((c / N) | 0) * CELL)); pts.push(a); pts[0] = b; pts.reverse();
     for (let it = 0; it < 5; it++) pts = pts.map((p, q) => q && q < pts.length - 1 ? [(pts[q - 1][0] + 2 * p[0] + pts[q + 1][0]) / 4, (pts[q - 1][1] + 2 * p[1] + pts[q + 1][1]) / 4] : p);
     for (let it = 0; it < 2; it++) { const r = [pts[0]]; for (let q = 0; q < pts.length - 1; q++) { const p = pts[q], w = pts[q + 1]; r.push([p[0] * 0.75 + w[0] * 0.25, p[1] * 0.75 + w[1] * 0.25], [p[0] * 0.25 + w[0] * 0.75, p[1] * 0.25 + w[1] * 0.75]); } r.push(pts[pts.length - 1]); pts = r; }
