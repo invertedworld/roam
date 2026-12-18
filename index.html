@@ -16,6 +16,8 @@ h1,h2{font-family:'Hoefler Text','Iowan Old Style',Palatino,'Book Antiqua',Georg
 @font-face{font-family:Marcellus;src:url(assets/fonts/marcellus.woff2) format('woff2');font-display:swap}
 #load{position:fixed;inset:0;z-index:5;--plaster:#f5e9d7;--font-display:Marcellus,'Trajan Pro',Georgia,serif;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(14,36,16,.34) 100%),#3a6b2e;transition:opacity 1.4s}
 #load div{position:absolute;left:50%;bottom:40%;transform:translateX(-50%);z-index:20;display:flex;flex-direction:column;align-items:center;gap:10px; padding:16px 22px;border-radius:10px;background:rgba(20,24,30,0.72);font-family:var(--font-display);font-size:1.1rem;color:var(--plaster)}
+#tele{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .18s;background:radial-gradient(circle closest-side at 50% 48%,transparent 0,transparent 86%,rgba(4,8,14,.55) 91%,#04080e 94%)}#tele.on{opacity:1}#tele span{position:absolute;left:50%;bottom:max(10px,1.6vh);transform:translateX(-50%);font-size:.82rem;letter-spacing:.14em;color:rgba(245,233,215,.7);font-variant-numeric:lining-nums tabular-nums}
+#trip{position:fixed;inset:0;z-index:6;background:rgba(10,14,9,.55);--plaster:#f5e9d7;--font-display:Marcellus,'Trajan Pro',Georgia,serif}#trip[hidden]{display:none}#trip div{position:absolute;left:50%;bottom:40%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 22px;border-radius:10px;background:rgba(20,24,30,0.72);font-family:var(--font-display);font-size:1.1rem;color:var(--plaster)}#trip b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#trip i{display:block;height:100%;width:0;background:var(--plaster)}
 #load b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--plaster)}
 #note{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);padding:7px 16px;background:var(--panel);border-radius:3px;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
 #note.on{opacity:1}
@@ -79,7 +81,7 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 <div class="tab" role="tabpanel" id="p-keys" aria-labelledby="t-keys" hidden>
 <section>
 <h2>Keyboard and mouse</h2>
-<dl><dt>W A S D</dt><dd>Walk</dd><dt>Mouse</dt><dd>Look</dd><dt>Shift</dt><dd>Run</dd><dt>Space</dt><dd>Jump, or rise in flight</dd><dt>Z</dt><dd>Crouch, or descend in flight</dd><dt>9</dt><dd>Fly or land</dd><dt>R</dt><dd>Walk the paths, or stop</dd><dt>1</dt><dd>Return to start</dd><dt>T, Shift T</dt><dd>An hour forwards or backwards</dd><dt>K, Shift K</dt><dd>Next or previous weather</dd><dt>N</dt><dd>Night or day</dd><dt>P</dt><dd>Pause or resume</dd><dt>V</dt><dd>Telescope</dd><dt>Tab</dt><dd>Compass</dd><dt>C</dt><dd>Raise or lower the camera</dd><dt>G</dt><dd>Gallery and Art Studio</dd><dt>Enter</dt><dd>Take a picture</dd><dt>Shift Enter</dt><dd>Copy a picture to the clipboard</dd><dt>L</dt><dd>Share this scene</dd><dt>F</dt><dd>Full screen</dd><dt>M</dt><dd>Sound</dd><dt>O</dt><dd>Performance</dd><dt>H</dt><dd>This panel</dd></dl>
+<dl><dt>W A S D</dt><dd>Walk</dd><dt>Mouse</dt><dd>Look</dd><dt>Shift</dt><dd>Run</dd><dt>Space</dt><dd>Jump, or rise in flight</dd><dt>Z</dt><dd>Crouch, or descend in flight</dd><dt>9, or Space twice</dt><dd>Fly or land</dd><dt>R</dt><dd>Walk the paths, or stop</dd><dt>1</dt><dd>Return to start</dd><dt>T, Shift T</dt><dd>An hour forwards or backwards</dd><dt>K, Shift K</dt><dd>Next or previous weather</dd><dt>N</dt><dd>Night or day</dd><dt>P</dt><dd>Pause or resume</dd><dt>V</dt><dd>Raise or lower the telescope</dd><dt>+ − or wheel</dt><dd>Telescope magnification</dd><dt>Double click</dt><dd>Go to the point seen through the telescope</dd><dt>Tab</dt><dd>Compass</dd><dt>C</dt><dd>Raise or lower the camera</dd><dt>G</dt><dd>Gallery and Art Studio</dd><dt>Enter</dt><dd>Take a picture</dd><dt>Shift Enter</dt><dd>Copy a picture to the clipboard</dd><dt>L</dt><dd>Share this scene</dd><dt>F</dt><dd>Full screen</dd><dt>M</dt><dd>Sound</dd><dt>O</dt><dd>Performance</dd><dt>H</dt><dd>This panel</dd></dl>
 </section>
 <section>
 <h2>Controller</h2>
@@ -118,6 +120,8 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 </div>
 <aside id="gpu" hidden role="dialog" aria-labelledby="gpuH"><h2 id="gpuH"></h2><p data-g="text"></p><p class="chip" data-g="chip"></p><div class="foot"><button data-g="ok">Continue</button></div></aside>
 <aside id="share" hidden role="dialog" aria-label="Share this scene"><h2>Share this scene</h2><canvas data-s="qr" width="1" height="1" aria-label="QR code"></canvas><p data-s="url"></p><div class="foot"><button data-s="copyqr">Copy QR code</button><button data-s="copy">Copy link</button><button data-s="close">Close</button></div></aside>
+<div id="tele"><span id="teleMag"></span></div>
+<div id="trip" hidden><div><span>Travelling</span><b><i></i></b></div></div>
 <div id="load"><div><span id="loadText">Building the world: 0%</span><b><i id="bar"></i></b></div></div>
 <script type="module" src="js/main.js"></script>
 </body>

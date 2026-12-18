@@ -105,10 +105,12 @@ export class Sky {
   step(all) {                                             // draws a strip, and passes the picture on when it is whole
     /* the clouds are drawn as seen from the eye itself: its place in the field, and its height over the level the clouds are counted from */
     const c = U.uCam.value; this.offEye.value.set(U.uCloudOff.value.x + c.x / 16384, U.uCloudOff.value.y + c.z / 16384); this.u.uCloudE.value = clamp(c.y - U.uCloudY.value, 0, U.uCloud.value.z * 0.8);
-    const r = this.r, N = this.N; this.u.uKeep.value = all ? (this.warm ? 0.8 : 0) : 0.8; this.warm = all; this.u.uPanoOld2.value = this.done[this.cur].texture; do {
+    const r = this.r, N = this.N; this.u.uKeep.value = all ? (this.warm ? 0.8 : 0) : 0.8; this.warm = all; this.u.uPanoOld2.value = this.done[this.cur].texture; if (all) this.row = 0; do {
       if (!this.row) for (const a of this.held) { if (a.to.value.copy) a.to.value.copy(a.from.value); else a.to.value = a.from.value; if (a.k === 'uCloudOff') { this.at[2].copy(a.from.value); this.apart(this.u.uKeepBy.value, this.at[2], this.at[this.cur]); } } const h = N / this.rows; this.work.scissorTest = true; this.work.scissor.set(0, this.row * h, N, h); this.pass.render(r, this.work); this.row++;
       if (this.row === this.rows) { this.row = 0; this.u.uTurn.value = (this.u.uTurn.value + 1) % 64; this.cur ^= 1; this.at[this.cur].copy(this.at[2]); this.copy.render(r, this.done[this.cur]); U.uPano.value = this.done[this.cur].texture; U.uPanoOld.value = this.done[this.cur ^ 1].texture; this.u.uPanoOld2.value = this.done[this.cur].texture; }
-    } while (all && this.row); if (all) U.uPanoOld.value = U.uPano.value;   // a sky drawn at once has nothing to blend from
+    } while (all && this.row);
+    // a sky drawn at once has nothing to blend from: the picture before it is taken to be the same, clouds and all, until the next is whole
+    if (all) { U.uPanoOld.value = U.uPano.value; this.at[this.cur ^ 1].copy(this.at[this.cur]); }
     const m = U.uPanoMix.value = (this.row + 1) / this.rows, a = this.at[this.cur ^ 1], b = this.at[this.cur], now = all ? b : this.now.copy(a).lerp(b, m); this.apart(this.u.uOldBy.value, now, all ? b : a); this.apart(this.u.uNewBy.value, now, b);
   }
   apart(out, a, b) { const x = (a.x - b.x) * 16384, z = (a.y - b.y) * 16384, far = Math.abs(x) + Math.abs(z) > 400; return out.set(far ? 0 : x, far ? 0 : z, U.uCloud.value.z + 0.3 * U.uCloud.value.w - this.u.uCloudE.value); }

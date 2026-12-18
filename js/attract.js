@@ -19,17 +19,17 @@ const yawOf = (x, z) => Math.atan2(-x, -z);                // the bearing whose 
    paused(), setPaused(on), onChange(on) } */
 export function createAttract(o) {
   const el = document.createElement('canvas'); el.id = 'attract'; document.body.append(el); const g = el.getContext('2d');
-  const kinds = [], seas = [], skies = {}; let on = false, force = null, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false;
+  const kinds = [], seas = [], skies = {}; let on = false, force = null, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false, cutting = false, before = {};
   const H = (x, z) => o.ground.heightAt(x, z), wood = (x, z) => o.ground.coverAt(x, z)?.wood ?? 0;
   const later = f => (queue = queue.then(f).catch(e => console.warn('attract', e)));
   const frame = () => new Promise(r => { grab = r; });
 
   // the last picture is kept over the screen, drawn slowly closer, while the work is done; then it fades
   async function cut(work) {
-    await frame(); el.style.transition = 'none'; el.style.opacity = 1; el.style.transform = 'scale(1)'; void el.offsetWidth;
+    cutting = true; await frame(); el.style.transition = 'none'; el.style.opacity = 1; el.style.transform = 'scale(1)'; void el.offsetWidth;
     el.style.transition = 'transform 40s linear'; el.style.transform = 'scale(1.15)';
     await work(); await new Promise(r => setTimeout(r, 300));
-    el.style.transition = `opacity ${FADE}s ease-in-out, transform 40s linear`; el.style.opacity = 0;
+    el.style.transition = `opacity ${FADE}s ease-in-out, transform 40s linear`; el.style.opacity = 0; cutting = false;
   }
   function after(canvas) {                                // called straight after each frame is drawn, while its picture is whole
     if (!grab) return; el.width = canvas.width; el.height = canvas.height; g.drawImage(canvas, 0, 0); const r = grab; grab = null; r();
@@ -101,9 +101,17 @@ export function createAttract(o) {
     }
     return null;
   }
+  // a scene is never of the same sort as the one before, nor among trees when that one was
+  const SORT = { glide: 'fly', skim: 'fly', orbit: 'ring', hill: 'ring', rise: 'rise', brook: 'brook', meadow: 'meadow' };
   async function plan() {
-    const kind = force || deal(kinds, ['glide', 'glide', 'skim', 'orbit', 'orbit', 'rise', 'brook', 'brook', 'hill', 'hill', 'meadow', 'meadow']);
-    force = null; const s = kind === 'brook' ? await brook() : kind === 'hill' ? hill() : kind === 'meadow' ? await meadow() : null; return s || plain(['brook', 'hill', 'meadow'].includes(kind) ? 'glide' : kind);
+    for (let n = 0; ; n++) {
+      let kind = force; if (!kind) for (let k = 0; k < 12; k++) { kind = deal(kinds, ['glide', 'glide', 'skim', 'orbit', 'orbit', 'rise', 'brook', 'brook', 'hill', 'hill', 'meadow', 'meadow']); if (SORT[kind] !== before.sort) break; kinds.unshift(kind); }
+      force = null; const s = (kind === 'brook' ? await brook() : kind === 'hill' ? hill() : kind === 'meadow' ? await meadow() : null) || plain(['brook', 'hill', 'meadow'].includes(kind) ? 'glide' : kind);
+      const pts = new Float32Array(10); let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (let i = 0; i < 5; i++) { const p = s.at(s.dur * i / 4); pts[i * 2] = p.x; pts[i * 2 + 1] = p.z; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+      const g = await o.pool.run({ t: 'line', p: pts }, [x0 - 220, z0 - 220, x1 + 220, z1 + 220], 0).catch(() => null); let w = 0; if (g) for (let i = 0; i < 5; i++) w += g[i * 2 + 1] / 5; const wooded = w > 0.25;
+      if (n < 5 && (SORT[s.kind] === before.sort || (wooded && before.wooded))) continue;
+      before = { sort: SORT[s.kind], wooded }; return s;
+    }
   }
   // where the camera may be: over the ground ahead, and over the trees of a wood, with room to spare
   function floor(x, z, d, clear) { let m = -1e9; for (let k = 0; k <= 8; k++) { const px = x + d[0] * k * 18, pz = z + d[1] * k * 18, h = H(px, pz); if (h !== null) m = Math.max(m, h + clear + 26 * smooth(0.05, 0.4, wood(px, pz)) * (k < 3 ? 1 : 0.8)); } return m; }
@@ -138,7 +146,7 @@ export function createAttract(o) {
     }));
   }
   function start(first) {                                 // first: the kind of the first scene, for tests
-    if (on || !o.allowed()) return; force = first || null; on = true; leaving = false; saved = o.place(); wasPaused = o.paused(); o.setPaused(false); prev = null; document.body.classList.add('attract'); o.onChange?.(true); document.exitPointerLock?.(); next();
+    if (on || !o.allowed()) return; force = first || null; on = true; leaving = false; saved = o.place(); wasPaused = o.paused(); o.setPaused(false); prev = null; before = {}; document.body.classList.add('attract'); o.onChange?.(true); document.exitPointerLock?.(); next();
   }
   function stop() {
     if (!on || leaving) return; leaving = true;
@@ -150,7 +158,12 @@ export function createAttract(o) {
   }
 
   // every key, click, touch and movement of the mouse is watched; while the mode runs, none of them reaches the game
-  const end = e => { if (!on) return false; if (!leaving) stop(); e.preventDefault?.(); e.stopImmediatePropagation(); return true; };
+  // Space instead leaves the camera where it is, flying, in the scene's own hour and weather
+  function stay() {
+    if (!on || leaving) return; if (!shot || cutting) return stop(); shot = null; const me = o.me; me.zoom = 1; me.fly = true; me.vx = me.vy = me.vz = 0; el.style.transition = 'none'; el.style.opacity = 0;
+    o.setPaused(wasPaused); document.body.classList.remove('attract'); on = false; last = performance.now(); o.onChange?.(false); o.took?.();
+  }
+  const end = e => { if (!on) return false; if (!leaving) { if (e.code === 'Space') stay(); else stop(); } e.preventDefault?.(); e.stopImmediatePropagation(); return true; };
   addEventListener('keydown', e => { last = performance.now(); if (end(e)) return; if (e.code === 'Tab' && e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && o.allowed()) { e.preventDefault(); e.stopImmediatePropagation(); start(); } }, true);
   for (const t of ['mousemove', 'wheel', 'pointerup', 'mouseup', 'click']) addEventListener(t, e => { last = performance.now(); if (on) { if (t === 'wheel') e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });   // these alone do not end it
   for (const t of ['pointerdown', 'touchstart']) addEventListener(t, e => { last = performance.now(); end(e); }, { capture: true, passive: false });
