@@ -201,7 +201,7 @@ export function water(x0, z0, size) {
       const mx = (s[q] + s[q + 4]) / 2 - x0, mz = (s[q + 1] + s[q + 5]) / 2 - z0; if (mx < -40 || mz < -40 || mx > size + 40 || mz > size + 40) continue;
       const dx = s[q + 4] - s[q], dz = s[q + 5] - s[q + 1], l = Math.hypot(dx, dz) + 1e-6, w = Math.sqrt(s[q + 9]);
       for (const e of [0, 4]) { const k = key(s[q + e], s[q + e + 1]), v = ends.get(k); if (!v) ends.set(k, [dx / l * w, dz / l * w, (s[q + 2] - s[q + 6]) / l * w, w]); else { v[0] += dx / l * w; v[1] += dz / l * w; v[2] += (s[q + 2] - s[q + 6]) / l * w; v[3] += w; } }
-      if (mx >= 0 && mz >= 0 && mx < size && mz < size) { const p = s.slice(q, q + SEG); if (p[9] < 5e7) { p[2] = streamLevel(t, p[0], p[1], p[2]); p[6] = streamLevel(t, p[4], p[5], p[6]); if (p[9] >= STREAM_A) for (const e of [0, 4]) if (p[e + 3] < 1.5) { const c = R.at(p[e], p[e + 1], O).h; let h = c; for (let a = 0; a < 4; a++) h = Math.min(h, R.at(p[e] + 0.35 * Math.cos(a * 1.571), p[e + 1] + 0.35 * Math.sin(a * 1.571), O).h); p[e + 2] = Math.min(p[e + 2], (c + h) / 2 + 0.1 + 0.45 * p[e + 3]); }   /* a small stream, as near its source, keeps to its bed */ if ([0, 4].every(e => lakeAt(p[e], p[e + 1]) > 0.62)) continue; }   /* the lake's own surface lies over any stream or rill within it */ list.push(p); }
+      if (mx >= 0 && mz >= 0 && mx < size && mz < size) { const p = s.slice(q, q + SEG); if (p[9] < 5e7) { p[2] = streamLevel(t, p[0], p[1], p[2]); p[6] = streamLevel(t, p[4], p[5], p[6]); if (p[9] >= STREAM_A) for (const e of [0, 4]) if (p[e + 3] < 1.5) { const c = R.at(p[e], p[e + 1], O).h; let h = c; for (let a = 0; a < 4; a++) h = Math.min(h, R.at(p[e] + 0.35 * Math.cos(a * 1.571), p[e + 1] + 0.35 * Math.sin(a * 1.571), O).h); p[e + 2] = Math.min(p[e + 2], (c + h) / 2 + 0.1 + 0.45 * p[e + 3]); }   /* a small stream, as near its source, keeps to its bed */ if ([0, 4].every(e => lakeAt(p[e], p[e + 1]) > 0.62)) continue; p[6] = Math.min(p[6], p[2]); }   /* water never runs uphill along a piece */   /* the lake's own surface lies over any stream or rill within it */ list.push(p); }
     }
   }
   if (!list.length && !pools.length) return null;
@@ -212,9 +212,9 @@ export function water(x0, z0, size) {
   }
   const strips = list.length, n = strips + pools.length, pos = new Float32Array(n * 12), flow = new Float32Array(n * 16), foam = new Float32Array(n * 4), idx = new Uint32Array(n * 6); let lo = 1e9, hi = -1e9;
   list.forEach((s, i) => {
-    for (let e = 0; e < 2; e++) {
-      const o = e * 4, v = ends.get(key(s[o], s[o + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, tx = v[0] / l, tz = v[1] / l, hw = s[o + 3], rill = s[9] < STREAM_A, wide = rill ? hw + 0.25 : hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15; let y = s[o + 2];
-      if (rill) { y = R.at(s[o], s[o + 1], O).h + 0.015; }
+    let y0 = 0; for (let e = 0; e < 2; e++) {
+      const o = e * 4, v = ends.get(key(s[o], s[o + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, sl = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, ok = (v[0] * (s[4] - s[0]) + v[1] * (s[5] - s[1])) / (l * sl) > 0.5, tx = ok ? v[0] / l : (s[4] - s[0]) / sl, tz = ok ? v[1] / l : (s[5] - s[1]) / sl, hw = s[o + 3], rill = s[9] < STREAM_A, wide = rill ? hw + 0.25 : hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15; let y = s[o + 2];
+      if (rill) { y = R.at(s[o], s[o + 1], O).h + 0.015; if (e) y = Math.min(y, y0); y0 = y; }
       for (let d = 0; d < 2; d++) {
         const k = i * 4 + e * 2 + d, sg = d ? 1 : -1; pos[k * 3] = s[o] - x0 - tz * wide * sg; pos[k * 3 + 1] = y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * wide * sg; lo = Math.min(lo, y); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
         flow[k * 4] = tx; flow[k * 4 + 1] = tz; flow[k * 4 + 2] = v[2] / v[3]; flow[k * 4 + 3] = rill ? -(0.2 + s[9] / STREAM_A) : hw;
