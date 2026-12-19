@@ -84,8 +84,9 @@ export function createFlight(o) {
   const first = P => { const k = P.K[0]; return { ...k, y: k.Y - me.eye, hour: ((k.hour % 24) + 24) % 24, fly: true }; };
 
   /* ---------- playing ---------- */
+  const foreign = f => f.keys[0].seed !== undefined && f.keys[0].seed !== o.place().seed && (o.note('This flight was recorded in another land'), true);
   async function playFlight(f) {
-    if (busy() || !f?.keys?.length) return; const P = plan(f.keys); saved = o.place(); play = { P, t: 0, ready: false, sky: false }; changed();
+    if (busy() || !f?.keys?.length || foreign(f)) return; const P = plan(f.keys); saved = o.place(); play = { P, t: 0, ready: false, sky: false }; changed();
     show('<button data-f="stay">Stay here</button><button data-f="stop">Stop</button>'); hud.className = 'play';
     await o.arrive(first(P)); if (!play) return; pose(P, 0); play.ready = true;
   }
@@ -101,7 +102,7 @@ export function createFlight(o) {
 
   /* ---------- the film ---------- */
   async function filmOf(f, kind) {
-    if (busy() || !f?.keys?.length) return; const P = plan(f.keys), fps = kind === 'gif' ? 10 : 30, N = Math.ceil(P.dur * fps) + 1; saved = o.place(); film = { cancel: false }; changed();
+    if (busy() || !f?.keys?.length || foreign(f)) return; const P = plan(f.keys), fps = kind === 'gif' ? 10 : 30, N = Math.ceil(P.dur * fps) + 1; saved = o.place(); film = { cancel: false }; changed();
     show(`<span>${kind === 'gif' ? 'Making the GIF' : 'Making the film'}</span><div class="bar"><i></i></div><b>0 %</b><button data-f="cancel">Cancel</button>`); const bar = hud.querySelector('.bar i'), pc = hud.querySelector('b');
     let w = null, blob = null;
     try {
