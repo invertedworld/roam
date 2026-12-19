@@ -321,10 +321,20 @@ function gpuNote() {
 /* ---------- the camera, the gallery and the Art Studio ---------- */
 const origin3 = new THREE.Vector3(), place = () => ({ seed, x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch, fly: me.fly, hour, season, weather: JSON.parse(JSON.stringify(weather.save())) });
 const built = async () => { let h = null; const t0 = performance.now(); for (;;) { ground.update(me.x, me.fly ? me.y : (h ?? me.y) + 2, me.z, 8200); trees.update(me.x, h ?? me.y, me.z); water.update(me.x, me.z); h = ground.heightAt(me.x, me.z); travel.progress(1 - Math.exp(-(performance.now() - t0) / 4000)); if ((ground.missing === 0 && trees.missing === 0 && h !== null) || performance.now() - t0 > 30000) return h; await new Promise(r => setTimeout(r, 60)); } };
+// to another land for a flight recorded there: the flight is kept for the page that is made with that land's seed, which begins it once it is built
+const FLIGHT_KEY = 'roam.flight';
+function away(f, kind, pic) {
+  const k = f.keys[0]; try { sessionStorage.setItem(FLIGHT_KEY, JSON.stringify({ t: Date.now(), f, kind })); } catch (e) { return note('The flight could not be taken to its land'); }
+  if (pic) travel.leave(pic, opt.fov, pic.width / pic.height); store.set('state.' + k.seed, { ...k, fly: true }); location.search = '?seed=' + encodeURIComponent(k.seed);
+}
+function resumeFlight() {
+  let g = null; try { g = JSON.parse(sessionStorage.getItem(FLIGHT_KEY) || 'null'); sessionStorage.removeItem(FLIGHT_KEY); } catch (e) { return; }
+  if (!g || Date.now() - g.t > 120000 || g.f?.keys?.[0]?.seed !== seed) return; setTimeout(() => g.kind ? flight.film(g.f, g.kind) : flight.play(g.f), 1200);
+}
 const flight = createFlight({ me, ground, weather, place, mixSeason, note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
   calm: () => ready && $('panel').hidden && $('share').hidden && $('gpu').hidden && !photo.on && !photo.api.studio.isOpen && !attract.on && !travel.going(), allowed: () => ready, render: dt => draw(dt), loaded: () => ground.missing === 0 && trees.missing === 0,
-  canvas: renderer.domElement, fixRes: on => { if (on) { auto = 1; resize(); } }, took: () => moving() });   /* made before the camera, so that it hears Enter first while a flight is recorded */
-const photo = createPhoto({ flight: { play: f => flight.play(f), film: (f, kind) => flight.film(f, kind) }, renderer, scene, camera, canvas: cv, origin: origin3, allowed: () => ready && $('panel').hidden, onShutter: () => sound.shutter(), sceneOf: place, onCopy: ok => note(ok === 'saved' ? 'Picture saved to Downloads' : ok ? 'Picture copied' : 'The picture could not be copied'),
+  canvas: renderer.domElement, fixRes: on => { if (on) { auto = 1; resize(); } }, took: () => moving(), away });   /* made before the camera, so that it hears Enter first while a flight is recorded */
+const photo = createPhoto({ flight: { play: (f, c) => flight.play(f, c), film: (f, kind, c) => flight.film(f, kind, c) }, renderer, scene, camera, canvas: cv, origin: origin3, allowed: () => ready && $('panel').hidden, onShutter: () => sound.shutter(), sceneOf: place, onCopy: ok => note(ok === 'saved' ? 'Picture saved to Downloads' : ok ? 'Picture copied' : 'The picture could not be copied'),
   onGalleryClose: () => { if (!touch && !photo.on) cv.requestPointerLock?.()?.catch?.(() => {}); },
   // returns to the place, the hour and the weather of a picture, which stays on the screen while the land there is made
   async goTo(p, { ready: grown, canvas: pic, fov, aspect }) {
@@ -387,7 +397,7 @@ async function begin() {
     me.x = s.x = at[0]; me.z = s.z = at[1]; h = ground.heightAt(me.x, me.z) ?? h;
   }
   me.y = me.fly ? (old ? old.y : h + me.y) : h; plants.update(me.x, me.y + 1.6, me.z, 1, new THREE.Vector3(0, 0, -1)); // the first sky is drawn from the eye's own place, with the clouds' drift counted from the origin now in use, or it would be drawn again from there strip by strip and the clouds would jump
-  U.uCloudY.value = h; U.uCam.value.set(me.x - ox, me.y + me.eye, me.z - oz); weather.origin = [ox, oz]; weather.frame(0, U); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (q.has('seed') || shared) { const u = new URLSearchParams(location.search); u.delete('seed'); u.delete('s'); history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov))); setTimeout(gpuNote, 600);
+  U.uCloudY.value = h; U.uCam.value.set(me.x - ox, me.y + me.eye, me.z - oz); weather.origin = [ox, oz]; weather.frame(0, U); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (q.has('seed') || shared) { const u = new URLSearchParams(location.search); u.delete('seed'); u.delete('s'); history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov))); setTimeout(gpuNote, 600); resumeFlight();
 }
 window.__albion = { flight, tele, G, trails, stroll, strollOn, strollOff, rays, lowMist, attract, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
 requestAnimationFrame(frame); begin();

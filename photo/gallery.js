@@ -100,7 +100,7 @@ function zoomPan(box, pick) {
 
 export function createGallery({ renderer, scene, camera, origin, onClose, onLoad, onChange = null, goTo = null, flight = null }) {
   // a flight is kept as a photo, the picture of its first key frame, whose details hold its key frames (meta.flight)
-  const isFlight = p => !!(p && p.meta && p.meta.flight), playFlight = p => { close(); flight.play(p.meta.flight); };
+  const isFlight = p => !!(p && p.meta && p.meta.flight), playFlight = p => { close(); flight.play(p.meta.flight, p.canvas); };
   // the pictures kept have changed: loaded, taken, deleted or painted
   const changed = () => { if (onChange) try { onChange(); } catch (e) { console.warn(e); } };
   const photos = [];
@@ -550,7 +550,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     }
     else if (a === 'art' && sel && !sel.w && !isFlight(sel.p)) openArt(sel.p);
     else if (a === 'play' && sel && isFlight(sel.p) && flight) playFlight(sel.p);
-    else if ((a === 'mp4' || a === 'gif') && sel && isFlight(sel.p) && flight) { const f = sel.p.meta.flight; close(); flight.film(f, a); }
+    else if ((a === 'mp4' || a === 'gif') && sel && isFlight(sel.p) && flight) { const f = sel.p.meta.flight, c = sel.p.canvas; close(); flight.film(f, a, c); }
     else if (a === 'backup') backup();
     else if (a === 'restore') pickBackup();
     else if (a === 'rs-yes') restoreConfirmed();
