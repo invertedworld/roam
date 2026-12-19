@@ -153,8 +153,10 @@ export function createAttract(o) {
     later(() => cut(async () => { shot = null; await o.arrive(saved); o.me.zoom = 1; o.setPaused(wasPaused); document.body.classList.remove('attract'); }).then(() => { on = false; leaving = false; last = performance.now(); o.onChange?.(false); }));
   }
   function step(dt) {
-    if (!shot || leaving) return; shot.t += dt; pose(shot, Math.min(shot.t, shot.dur + 3), dt);
-    if (!ahead && shot.t > shot.dur - 0.5) { ahead = true; next(); }
+    /* the shot's own clock slows to a stop over its last moments, so that the camera comes to rest before the picture is held */
+    if (!shot || leaving) return; const E = 1.6; if (shot.t > shot.dur - E / 2) shot.e = (shot.e || 0) + dt; const k = shot.e ? Math.max(0, 1 - shot.e / E) : 1;
+    shot.t += dt * k * k * (3 - 2 * k); pose(shot, Math.min(shot.t, shot.dur + 3), dt);
+    if (!ahead && shot.e >= E) { ahead = true; next(); }
   }
 
   // every key, click, touch and movement of the mouse is watched; while the mode runs, none of them reaches the game
