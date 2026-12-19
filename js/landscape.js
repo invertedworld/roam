@@ -230,7 +230,7 @@ export function water(x0, z0, size) {
 export const SPECIES = ['oak', 'ash', 'beech', 'birch', 'alder', 'willow', 'hawthorn', 'holly', 'hazel', 'pine', 'rowan', 'gorse', 'weeping'];
 const SP = Object.fromEntries(SPECIES.map((s, i) => [s, i])), BOULDER = SP.boulder = SPECIES.length;
 const choose = (r, list) => { let t = 0; for (const e of list) t += Math.max(0, e[1]); r *= t; for (const e of list) { r -= Math.max(0, e[1]); if (r <= 0) return e[0]; } return list[0][0]; };
-export const TREE_TILE = 256, TREE_N = 8;                 // x, y, z, species, scale, turn, tint, chance
+export const TREE_TILE = 256, TREE_N = 8;                 // x, y, z, species, scale, turn, tint, chance (its fraction) and exposure to the wind (its whole part, 0 to 15)
 function springs(x0, z0, size, f) {
   for (let j = Math.floor((z0 - 5) / TILE); j <= Math.floor((z0 + size + 5) / TILE); j++) for (let i = Math.floor((x0 - 5) / TILE); i <= Math.floor((x0 + size + 5) / TILE); i++) {
     const s = tiles.get(tileKey(i, j))?.springs; if (s) for (let q = 0; q < s.length; q += 5) if (s[q] > x0 - 5 && s[q + 1] > z0 - 5 && s[q] < x0 + size + 5 && s[q + 1] < z0 + size + 5) f(s[q], s[q + 1], s[q + 2], s[q + 3], s[q + 4], hashi(Math.round(s[q]), Math.round(s[q + 1]), 360));
@@ -244,7 +244,7 @@ export function trees(x0, z0) {
     const bank = o.sw > 0.5 ? 1 - smooth(2, 7 + o.sw, o.q) : 0, weep = smooth(1.8, 4, o.sw) * (1 - smooth(1.5, 7, o.q)) * (1 - smooth(40, 90, o.rel)) * (1 - o.moor), com = gnoise(x / 230, z / 230, 304), high = smooth(60, 130, o.rel); let s = -1, sc = 1;
     /* Scots pines on the moor, standing alone or in small clumps where a slow field rises */
     const clump = o.moor > 0.25 && o.rock < 0.1 && o.slope < 0.45 && o.wet < 0.7 ? smooth(0.48, 0.72, gnoise(x / 110, z / 110, 316) + 0.25 * gnoise(x / 30, z / 30, 318)) : -1, ph = hash(i, j, 317);
-    if (clump >= 0 && ph < o.moor * (0.0015 + 0.06 * clump)) { s = SP.pine; sc = 0.6 + 0.55 * hash(i, j, 306); }
+    if (clump >= 0 && ph < o.moor * (0.0015 + 0.06 * clump)) { s = SP.pine; sc = 0.8 + 0.4 * hash(i, j, 306); }
     else if (o.rock > 0.15 || (o.slope > 0.2 && o.rel > 70 && r < 0.012) || (o.moor > 0.4 && r < 0.004 + 0.03 * smooth(0.35, 0.6, gnoise(x / 80, z / 80, 305)))) {
       if (o.rock > 0.15 ? r < 0.05 && o.slope < 0.62 : 1) { s = BOULDER; sc = 0.35 + 1.5 * k * k * k + (o.rock > 0.15 ? 0.3 : 0); }
     } else if (o.bare > 0.5 || o.gravel > 0.2) continue;
@@ -264,7 +264,9 @@ export function trees(x0, z0) {
     // trees and bushes grow smaller and fewer towards the high ground, and stop below the tops
     if (s === SP.weeping) { if (hash(i, j, 315) > 0.4) continue; sc = 0.85 + 0.4 * hash(i, j, 306); }   /* weeping willows by rivers and lakes, each standing on its own */
     if (s >= 0 && s !== BOULDER) { const up = smooth(128, 182, o.rel + 22 * gnoise(x / 140, z / 140, 313)) * (s === SP.pine ? 0.55 : 1); if (hash(i, j, 314) < up) continue; sc *= 1 - 0.4 * up; }
-    if (s >= 0) out.push(x - x0, o.h - (s === BOULDER ? 0.12 * sc : 0.08), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312));
+    /* a tree on high or open ground, out of the shelter of a wood, leans and grows away from the prevailing south-westerly */
+    const ex = s >= 0 && s !== BOULDER ? clamp(smooth(30, 200, o.rel) * (0.65 + 0.35 * o.moor) + 0.3 * o.moor * smooth(15, 90, o.rel), 0, 1) * (1 - smooth(0.3, 0.85, o.wood)) : 0;
+    if (s >= 0) out.push(x - x0, o.h - (s === BOULDER ? 0.12 * sc : 0.08), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312) + Math.round(ex * 15));
   }
   // streams rise from among rocks: a ring of them, open on the side the water leaves by
   springs(x0, z0, TREE_TILE, (sx, sz, level, dx, dz, n) => {
@@ -301,7 +303,7 @@ export function plants(x0, z0) {
       list = [[PL.bluebell, 1.5 * w * smooth(-0.05, 0.25, p(38, 331))], [PL.garlic, 1.6 * w * damp * smooth(0, 0.3, p(30, 332))], [PL.fern, 0.2 * w * (0.4 + damp) + 0.1 * w * p(16, 333)], [PL.bramble, 0.1 * edge + 0.05 * w * smooth(0, 0.3, p(21, 334))],
         [PL.bracken, 0.85 * smooth(0.05, 0.3, p(55, 335) + 0.3 * p(13, 336)) * o.rough * (1 - damp) * (1 - 0.65 * w) + 0.3 * edge * smooth(0, 0.3, p(24, 337))],
         [PL.parsley, 0.28 * edge * up + 0.35 * bank * (1 - o.moor) * smooth(-0.1, 0.2, p(17, 338)) + 0.12 * open * up * smooth(0.2, 0.45, p(44, 339))], [PL.buttercup, open * (0.06 + 0.55 * smooth(0.05, 0.4, p(48, 340))) * (0.5 + 0.5 * up)], [PL.daisy, open * up * 0.6 * smooth(0.12, 0.45, p(37, 341))],
-        [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, (1.5 * edge + 1.6 * bank + 0.5 * damp * (1 - w) + 0.3 * w * damp) * (1 - o.moor) * up * smooth(0.25, 0.5, p(13, 345) + 0.45 * p(4, 353))],
+        [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, (0.4 * open + 1.8 * edge + 1.8 * bank + 0.7 * damp * (1 - w) + 0.35 * w * damp) * (1 - o.moor) * up * smooth(0.08, 0.38, p(13, 345) + 0.45 * p(4, 353))],
         [PL.heather, o.moor * (1 - 0.8 * damp) * 1.6 * smooth(-0.3, 0.1, p(41, 346) + 0.5 * p(9, 347))], [PL.bilberry, o.moor * 0.45 * smooth(-0.1, 0.3, p(26, 348)) + 0.1 * w * o.rough], [PL.cotton, o.moor * damp * 0.5 * smooth(0, 0.3, p(19, 349))],
         [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w],
         [PL.daffodil, 2.6 * (0.6 * edge + 0.3 * w + 0.12 * open * up + 1.3 * bank * (1 - o.moor)) * (1 - damp * 0.5 * (1 - bank)) * smooth(0.32 - 0.3 * bank, 0.55 - 0.2 * bank, p(36, 358) + 0.3 * p(7, 360))], [PL.snowdrop, 3 * (0.7 * w + 0.6 * edge + 0.5 * bank) * (1 - o.moor) * smooth(0.3, 0.52, p(23, 359) + 0.3 * p(6, 361))]];
