@@ -12,7 +12,7 @@ const dim = (c, k) => [c[0], c[1], c[2] * k];
 // the colours of each species' leaves through the year; null where the tree stands bare
 const EVER = { holly: 1, pine: 1, gorse: 1 };
 const AUTUMN = { oak: [[35, 52, 28], [28, 48, 24], [44, 46, 31], [70, 32, 24]], ash: [[58, 46, 38], [66, 40, 32], [80, 34, 27]], beech: [[24, 66, 32], [30, 70, 38], [18, 56, 25], [36, 60, 40]], birch: [[48, 82, 48], [44, 76, 42], [52, 70, 52], [74, 36, 32]],
-  alder: [[85, 28, 20], [80, 26, 22], [38, 30, 22]], willow: [[52, 52, 42], [60, 44, 38], [76, 24, 34]], hawthorn: [[20, 40, 27], [30, 44, 29], [40, 38, 28]], hazel: [[46, 68, 45], [40, 58, 38], [54, 56, 46]], rowan: [[18, 48, 32], [26, 54, 36], [34, 50, 38]], weeping: [[52, 62, 46], [56, 56, 42], [62, 48, 40]] };
+  alder: [[85, 28, 20], [80, 26, 22], [38, 30, 22]], willow: [[52, 52, 42], [60, 44, 38], [76, 24, 34]], hawthorn: [[10, 48, 28], [20, 46, 29], [34, 40, 28]], hazel: [[46, 68, 45], [40, 58, 38], [54, 56, 46]], rowan: [[8, 58, 34], [16, 62, 37], [28, 56, 38]], weeping: [[52, 62, 46], [56, 56, 42], [62, 48, 40]] };
 function tone(name, season, R) {
   const c = green[name]; if (!c || EVER[name] || season === 'summer') return c;
   if (season === 'spring') return [c[0] + 4, c[1] + 12, c[2] * 1.22];
@@ -29,10 +29,10 @@ function leafSheet(season = 'summer') {
   const needles = (n, l0, l1, w, spread, col) => (g, R, x, y, a, k, d) => { for (let i = 0; i < n; i++) { const b = a + (R() - 0.5) * spread, l = l0 + (l1 - l0) * R(), c = col(R); g.strokeStyle = hsl(c[0], c[1], c[2] * d); g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(b) * l, y + Math.cos(b) * l); g.stroke(); } };
   const blossom = (g, R, x, y) => { for (let i = 0; i < 6; i++) { const px = x + (R() - 0.5) * 0.08, py = y + (R() - 0.5) * 0.08; g.fillStyle = hsl(58, 24, 80 + R() * 10); for (let e = 0; e < 5; e++) { g.beginPath(); g.arc(px + Math.cos(e * 1.256) * 0.0075, py + Math.sin(e * 1.256) * 0.0075, 0.0062, 0, 7); g.fill(); } g.fillStyle = hsl(40, 50, 62); g.beginPath(); g.arc(px, py, 0.003, 0, 7); g.fill(); } };
   // the hawthorn that flowers: may blossom in spring, haws in autumn, a few left on the bare twigs in winter
-  const may = (g, R, x, y, a, k, d) => { const c = tone('hawthorn', season, R); if (c) leaf(g, R, x, y, a, k, 'thorn', dim(c, d)); if ((season === 'spring' || season === 'summer') && R() < 0.6) blossom(g, R, x, y); if (season === 'autumn' && R() < 0.15) berries(g, R, x, y, 3, 356, 22, 55); if (season === 'winter' && R() < 0.12) berries(g, R, x, y, 3, 352, 24); };
+  const may = (g, R, x, y, a, k, d) => { const c = tone('hawthorn', season, R); if (c) leaf(g, R, x, y, a, k, 'thorn', dim(c, d)); if ((season === 'spring' || season === 'summer') && R() < 0.6) blossom(g, R, x, y); if (season === 'autumn' && R() < 0.28) berries(g, R, x, y, 4, 356, 26, 66); if (season === 'winter' && R() < 0.12) berries(g, R, x, y, 3, 352, 24); };
   const spines = needles(13, 0.03, 0.07, 0.007, 2.6, R => [96 + R() * 20, 32, 17 + R() * 13]), bloom = { spring: 0.6, summer: 0.3, autumn: 0.12, winter: 0.1 }[season], furze = (g, R, x, y, a, k, d) => { spines(g, R, x, y, a, k, d); if (R() < bloom) for (let i = 0; i < 3; i++) { g.fillStyle = hsl(47 + R() * 6, 92, 47 + R() * 10); g.beginPath(); g.ellipse(x + (R() - 0.5) * 0.05, y + (R() - 0.5) * 0.05, 0.016, 0.011, R() * 3, 0, 7); g.fill(); } };
   const holly = (g, R, x, y, a, k, d) => { leaf(g, R, x, y, a, k, 'holly', dim(green.holly, d)); if ((season === 'winter' || season === 'autumn') && R() < 0.22) berries(g, R, x, y, 4, 356, 34); };
-  const rowan = as('rowan', (g, R, x, y, a, k, c) => { pinnate(g, R, x, y, a, k, 6, 'leaflet', c, 0.27); if (season === 'autumn' && R() < 0.2) berries(g, R, x, y, 7, 10, 36, 65); });
+  const rowan = as('rowan', (g, R, x, y, a, k, c) => { pinnate(g, R, x, y, a, k, 6, 'leaflet', c, 0.27); if (season === 'autumn' && R() < 0.28) berries(g, R, x, y, 8, 8, 38, 72); });
   S.cell(0, on('oak', 'oak', { n: 7, side: 0.36, gap: 0.055, angle: 0.95, out: 0.75, size: 0.125 }));
   S.cell(1, feather('ash', 5, 0.36, { n: 4, side: 0.22, gap: 0.15, angle: 0.95, out: 0.7, size: 0.24, pair: true, len: 0.8 }));
   S.cell(2, on('beech', 'oval', { n: 9, side: 0.44, gap: 0.046, angle: 1.05, out: 0.85, size: 0.095 }));

@@ -242,7 +242,10 @@ export function trees(x0, z0) {
     const x = (i + (hash(i, j, 300) - 0.5) * 0.92) * st, z = (j + (hash(i, j, 301) - 0.5) * 0.92) * st, r = hash(i, j, 302), k = hash(i, j, 303); if (x < x0 || z < z0 || x >= x0 + TREE_TILE || z >= z0 + TREE_TILE) continue;
     const o = R.at(x, z, O); if (o.q < 0.6 || o.path > 0.06 || o.fall > 0.1) continue;
     const bank = o.sw > 0.5 ? 1 - smooth(2, 7 + o.sw, o.q) : 0, weep = smooth(1.8, 4, o.sw) * (1 - smooth(1.5, 7, o.q)) * (1 - smooth(40, 90, o.rel)) * (1 - o.moor), com = gnoise(x / 230, z / 230, 304), high = smooth(60, 130, o.rel); let s = -1, sc = 1;
-    if (o.rock > 0.15 || (o.slope > 0.2 && o.rel > 70 && r < 0.012) || (o.moor > 0.4 && r < 0.004 + 0.03 * smooth(0.35, 0.6, gnoise(x / 80, z / 80, 305)))) {
+    /* Scots pines on the moor, standing alone or in small clumps where a slow field rises */
+    const clump = o.moor > 0.25 && o.rock < 0.1 && o.slope < 0.45 && o.wet < 0.7 ? smooth(0.48, 0.72, gnoise(x / 110, z / 110, 316) + 0.25 * gnoise(x / 30, z / 30, 318)) : -1, ph = hash(i, j, 317);
+    if (clump >= 0 && ph < o.moor * (0.0015 + 0.06 * clump)) { s = SP.pine; sc = 0.6 + 0.55 * hash(i, j, 306); }
+    else if (o.rock > 0.15 || (o.slope > 0.2 && o.rel > 70 && r < 0.012) || (o.moor > 0.4 && r < 0.004 + 0.03 * smooth(0.35, 0.6, gnoise(x / 80, z / 80, 305)))) {
       if (o.rock > 0.15 ? r < 0.05 && o.slope < 0.62 : 1) { s = BOULDER; sc = 0.35 + 1.5 * k * k * k + (o.rock > 0.15 ? 0.3 : 0); }
     } else if (o.bare > 0.5 || o.gravel > 0.2) continue;
     else if (r < o.wood * 0.62) {
@@ -260,7 +263,7 @@ export function trees(x0, z0) {
     }
     // trees and bushes grow smaller and fewer towards the high ground, and stop below the tops
     if (s === SP.weeping) { if (hash(i, j, 315) > 0.4) continue; sc = 0.85 + 0.4 * hash(i, j, 306); }   /* weeping willows by rivers and lakes, each standing on its own */
-    if (s >= 0 && s !== BOULDER) { const up = smooth(128, 182, o.rel + 22 * gnoise(x / 140, z / 140, 313)); if (hash(i, j, 314) < up) continue; sc *= 1 - 0.4 * up; }
+    if (s >= 0 && s !== BOULDER) { const up = smooth(128, 182, o.rel + 22 * gnoise(x / 140, z / 140, 313)) * (s === SP.pine ? 0.55 : 1); if (hash(i, j, 314) < up) continue; sc *= 1 - 0.4 * up; }
     if (s >= 0) out.push(x - x0, o.h - (s === BOULDER ? 0.12 * sc : 0.08), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312));
   }
   // streams rise from among rocks: a ring of them, open on the side the water leaves by
@@ -274,7 +277,7 @@ export function trees(x0, z0) {
 }
 
 // plants of the ground, drawn near the eye only
-export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle'];
+export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
 let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
@@ -300,7 +303,8 @@ export function plants(x0, z0) {
         [PL.parsley, 0.28 * edge * up + 0.35 * bank * (1 - o.moor) * smooth(-0.1, 0.2, p(17, 338)) + 0.12 * open * up * smooth(0.2, 0.45, p(44, 339))], [PL.buttercup, open * (0.06 + 0.55 * smooth(0.05, 0.4, p(48, 340))) * (0.5 + 0.5 * up)], [PL.daisy, open * up * 0.6 * smooth(0.12, 0.45, p(37, 341))],
         [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, (1.5 * edge + 1.6 * bank + 0.5 * damp * (1 - w) + 0.3 * w * damp) * (1 - o.moor) * up * smooth(0.25, 0.5, p(13, 345) + 0.45 * p(4, 353))],
         [PL.heather, o.moor * (1 - 0.8 * damp) * 1.6 * smooth(-0.3, 0.1, p(41, 346) + 0.5 * p(9, 347))], [PL.bilberry, o.moor * 0.45 * smooth(-0.1, 0.3, p(26, 348)) + 0.1 * w * o.rough], [PL.cotton, o.moor * damp * 0.5 * smooth(0, 0.3, p(19, 349))],
-        [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w]];
+        [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w],
+        [PL.daffodil, 2.6 * (0.6 * edge + 0.3 * w + 0.12 * open * up + 0.4 * bank * (1 - o.moor)) * (1 - damp * 0.5) * smooth(0.32, 0.55, p(36, 358) + 0.3 * p(7, 360))], [PL.snowdrop, 3 * (0.7 * w + 0.6 * edge + 0.5 * bank) * (1 - o.moor) * smooth(0.3, 0.52, p(23, 359) + 0.3 * p(6, 361))]];
       const clear = smooth(1.3, 2.8, o.pd); if (clear < 1) for (const e of list) if (SPREAD.has(e[0])) e[1] *= clear; else if (e[0] === PL.stone) e[1] *= smooth(0.9, 1.8, o.pd);
       let t = 0; for (const e of list) t += Math.max(0, e[1]); if (r < Math.min(0.96, t)) s = choose(k, list); if (s === PL.stone) sc = 0.3 + 1.2 * hash(i, j, 325) ** 3; else if (s === PL.nettle) sc = 0.8 + 0.6 * hash(i, j, 325);
     }
