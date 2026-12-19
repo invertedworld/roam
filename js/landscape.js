@@ -279,7 +279,7 @@ export function trees(x0, z0) {
 }
 
 // plants of the ground, drawn near the eye only
-export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop'];
+export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop', 'dandelion'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
 let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
@@ -300,13 +300,14 @@ export function plants(x0, z0) {
     else if (o.bare > 0.45) { if (r < 0.13) { s = PL.stone; sc = 0.25 + 0.6 * k * k; } else if (o.moor > 0.5 && r > 0.8) s = PL.cotton; }
     else {
       const bank = o.sw > 0.4 ? 1 - smooth(0.3, 2.5 + o.sw * 0.3, o.q) : 0, edge = 4 * w * (1 - w), damp = smooth(0.45, 0.75, o.wet), up = 1 - o.rough;
-      list = [[PL.bluebell, 1.5 * w * smooth(-0.05, 0.25, p(38, 331))], [PL.garlic, 1.6 * w * damp * smooth(0, 0.3, p(30, 332))], [PL.fern, 0.2 * w * (0.4 + damp) + 0.1 * w * p(16, 333)], [PL.bramble, 0.1 * edge + 0.05 * w * smooth(0, 0.3, p(21, 334))],
+      list = [[PL.bluebell, 1.5 * w * smooth(-0.05, 0.25, p(38, 331))], [PL.garlic, 1.6 * w * damp * smooth(0, 0.3, p(30, 332))], [PL.fern, (0.55 * w * (0.4 + damp) + 0.25 * w * p(16, 333) + 0.2 * edge) * smooth(0.15, 0.45, p(9, 338) + 0.5 * p(2.2, 339))], [PL.bramble, 0.1 * edge + 0.05 * w * smooth(0, 0.3, p(21, 334))],
         [PL.bracken, 0.85 * smooth(0.05, 0.3, p(55, 335) + 0.3 * p(13, 336)) * o.rough * (1 - damp) * (1 - 0.65 * w) + 0.3 * edge * smooth(0, 0.3, p(24, 337))],
         [PL.parsley, 0.28 * edge * up + 0.35 * bank * (1 - o.moor) * smooth(-0.1, 0.2, p(17, 338)) + 0.12 * open * up * smooth(0.2, 0.45, p(44, 339))], [PL.buttercup, open * (0.06 + 0.55 * smooth(0.05, 0.4, p(48, 340))) * (0.5 + 0.5 * up)], [PL.daisy, open * up * 0.6 * smooth(0.12, 0.45, p(37, 341))],
         [PL.poppy, open * up * (1 - damp) * 0.5 * smooth(0.34, 0.52, p(60, 342))], [PL.clover, open * 0.32 * smooth(0, 0.4, p(29, 343))], [PL.foxglove, 0.1 * edge * smooth(0, 0.3, p(20, 344)) + 0.02 * o.rough], [PL.thistle, 0.05 * open * smooth(0.2, 0.45, p(26, 352))], [PL.nettle, (0.4 * open + 1.8 * edge + 1.8 * bank + 0.7 * damp * (1 - w) + 0.35 * w * damp) * (1 - o.moor) * up * smooth(0.08, 0.38, p(13, 345) + 0.45 * p(4, 353))],
         [PL.heather, o.moor * (1 - 0.8 * damp) * 1.6 * smooth(-0.3, 0.1, p(41, 346) + 0.5 * p(9, 347))], [PL.bilberry, o.moor * 0.45 * smooth(-0.1, 0.3, p(26, 348)) + 0.1 * w * o.rough], [PL.cotton, o.moor * damp * 0.5 * smooth(0, 0.3, p(19, 349))],
         [PL.rush, (1 - w) * damp * 0.4 * smooth(-0.1, 0.25, p(12, 350))], [PL.reed, bank * (o.sw > 2.5 ? 1.2 : 0.1) * smooth(0, 0.3, p(14, 330))], [PL.iris, bank * (1 - o.moor) * 0.4 * smooth(0.1, 0.35, p(11, 351))], [PL.stone, 0.004 + 0.02 * o.moor + 0.012 * o.rough], [PL.log, 0.0035 * w],
-        [PL.daffodil, 2.6 * (0.6 * edge + 0.3 * w + 0.12 * open * up + 1.3 * bank * (1 - o.moor)) * (1 - damp * 0.5 * (1 - bank)) * smooth(0.32 - 0.3 * bank, 0.55 - 0.2 * bank, p(36, 358) + 0.3 * p(7, 360))], [PL.snowdrop, 3 * (0.7 * w + 0.6 * edge + 0.5 * bank) * (1 - o.moor) * smooth(0.3, 0.52, p(23, 359) + 0.3 * p(6, 361))]];
+        [PL.daffodil, 2.6 * (0.6 * edge + 0.3 * w + 0.12 * open * up + 1.3 * bank * (1 - o.moor)) * (1 - damp * 0.5 * (1 - bank)) * smooth(0.32 - 0.3 * bank, 0.55 - 0.2 * bank, p(36, 358) + 0.3 * p(7, 360))], [PL.snowdrop, 3 * (0.7 * w + 0.6 * edge + 0.5 * bank) * (1 - o.moor) * smooth(0.3, 0.52, p(23, 359) + 0.3 * p(6, 361))],
+        [PL.dandelion, 1.1 * open * (1 - 0.6 * damp) * (1 - 0.5 * o.rough) * smooth(0.02, 0.4, p(18, 362) + 0.4 * p(5, 363))]];;
       const clear = smooth(1.3, 2.8, o.pd); if (clear < 1) for (const e of list) if (SPREAD.has(e[0])) e[1] *= clear; else if (e[0] === PL.stone) e[1] *= smooth(0.9, 1.8, o.pd);
       let t = 0; for (const e of list) t += Math.max(0, e[1]); if (r < Math.min(0.96, t)) s = choose(k, list); if (s === PL.stone) sc = 0.3 + 1.2 * hash(i, j, 325) ** 3; else if (s === PL.nettle) sc = 0.8 + 0.6 * hash(i, j, 325);
     }
