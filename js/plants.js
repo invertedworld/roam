@@ -103,7 +103,8 @@ export class Plants {
     this.sets = PLANTS.map(n => { const s = set(n, near[n] ? near[n][1] : M[n], n === 'bluebell' || n === 'heather' || n === 'bracken' || n === 'buttercup' ? 9000 : 3500, { cobble: 34, clover: 50, bluebell: 80, bilberry: 60 }[n] || 85); if (near[n]) s.near = set(n, near[n][0], 700, 85); return s; }); this.all = this.sets.flatMap(s => s.near ? [s, s.near] : [s]);
     this.last = new THREE.Vector3(1e9, 0, 0); this.solid = []; this.beds = [];
   }
-  setSeason(season) { for (const n of PLANTS) { const v = SEA[season][n] || [1, 1, 0]; this.sea[n].uSea.value.set(v[0], v[1], v[2], LOW[n] || 0); } }
+  setSeason(season) { this.blend(season, season, 0); }
+  blend(a, b, t) { for (const n of PLANTS) { const v = SEA[a][n] || [1, 1, 0], w = SEA[b][n] || [1, 1, 0]; this.sea[n].uSea.value.set(v[0] + (w[0] - v[0]) * t, v[1] + (w[1] - v[1]) * t, v[2] + (w[2] - v[2]) * t, LOW[n] || 0); } }   /* between two seasons, part way from the one to the other */
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; this.last.set(1e9, 0, 0); }
   update(x, y, z, agl, cam) {
     const T = PLANT_TILE, R = this.R; this.tick = (this.tick || 0) + 1; if (agl < 80) for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) for (let i = Math.floor((x - R) / T); i <= Math.floor((x + R) / T); i++) {

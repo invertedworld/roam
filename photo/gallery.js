@@ -19,6 +19,7 @@
    photos: [{ n, canvas, meta, time, works: [{ canvas, meta, time, style }] }], oldest first, at most 100
    photos.
 */
+import { canMP4 } from '../js/video.js';
 
 const KEEP = 100;
 const Q_KEY = 'albion.pictureSettings';
@@ -63,6 +64,7 @@ export const ICON = {
   compass: svg('<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
   backup: svg('<path d="M4.5 8.5h15v11h-15zM3.5 4.5h17v4h-17zM10 12h4"/>'),
   restore: svg('<path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4.5h14"/>'),
+  play: svg('<path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/>'),
 };
 
 // zooming and panning a picture in its frame: a pinch on a trackpad or a touch screen, or the mouse wheel, zooms about
@@ -96,7 +98,9 @@ function zoomPan(box, pick) {
   return { reset() { Z.s = 1; Z.x = Z.y = 0; const c = el(); if (c && !box.classList.contains('stack')) c.style.transform = ''; box.style.cursor = ''; } };
 }
 
-export function createGallery({ renderer, scene, camera, origin, onClose, onLoad, onChange = null, goTo = null }) {
+export function createGallery({ renderer, scene, camera, origin, onClose, onLoad, onChange = null, goTo = null, flight = null }) {
+  // a flight is kept as a photo, the picture of its first key frame, whose details hold its key frames (meta.flight)
+  const isFlight = p => !!(p && p.meta && p.meta.flight), playFlight = p => { close(); flight.play(p.meta.flight); };
   // the pictures kept have changed: loaded, taken, deleted or painted
   const changed = () => { if (onChange) try { onChange(); } catch (e) { console.warn(e); } };
   const photos = [];
@@ -134,6 +138,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 @media (hover:hover){.gal button:hover:not(:disabled),.art button:hover:not(:disabled){background:rgba(245,233,215,.18)}}
 .gal button:disabled,.art button:disabled{opacity:.35;cursor:default}
 .gal button svg,.art button svg{width:20px;height:20px;flex:none}
+.gal button[hidden]{display:none}
 .gal button.pri,.art button.pri{background:var(--accent,#2f72b8);color:#fff}
 @media (hover:hover){.gal button.pri:hover:not(:disabled),.art button.pri:hover:not(:disabled){background:var(--accent-deep,#235c97)}}
 .gal button.ib,.art button.ib{width:40px;padding:0;background:transparent}
@@ -157,6 +162,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 @media (hover:hover){.gal .cw button.cp:hover{background:rgba(20,30,40,.92)}}
 .gal .cw button.cp.done{color:var(--verdigris,#7cc3ad)}
 .gal .cw button.cp.go{top:44px}
+.gal .cw button.pl{position:absolute;left:10px;top:10px;width:30px;height:30px;padding:0 0 0 2px;display:grid;place-items:center;border-radius:50%;background:rgba(20,30,40,.72);color:var(--plaster,#f5e9d7);border:1px solid rgba(245,233,215,.4)}
+.gal .cw button.pl svg{width:15px;height:15px}
+@media (hover:hover){.gal .cw button.pl:hover{background:rgba(20,30,40,.92)}}
 .gal .card{align-self:flex-start;display:flex;flex-direction:column;align-items:stretch;gap:6px;height:auto;padding:4px;background:transparent;border:1.5px solid transparent;border-radius:4px;flex:none}
 @media (hover:hover){.gal .card:hover:not(.sel){background:rgba(245,233,215,.08)!important}}
 .gal .card img{display:block;align-self:flex-start;height:84px;width:auto;min-width:104px;max-width:180px;object-fit:cover;border-radius:2px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
@@ -250,6 +258,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     <div class="body"><div class="sheet"></div><div class="split" role="separator" aria-orientation="vertical" aria-label="Resize"></div>
       <div class="view"><div class="big"></div>
         <div class="foot"><div class="info"></div>
+          <button class="pri" data-a="play" title="Play the flight" hidden>${ICON.play}<span>Play</span></button>
+          <button data-a="mp4" title="Make the flight into an MP4 film and download it" hidden>${ICON.download}<span>MP4</span></button>
+          <button data-a="gif" title="Make the flight into an animated GIF and download it" hidden>${ICON.download}<span>GIF</span></button>
           <button class="pri" data-a="art" title="Art Studio">${ICON.easel}<span>Art Studio</span></button>
           <button data-a="go" title="Go to the place and time of this picture">${ICON.compass}<span>Go there</span></button>
           <button data-a="cp" title="Copy to the clipboard as PNG">${ICON.copy}<span>Copy</span></button>
@@ -291,7 +302,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     if (item.thumb) im.src = item.thumb; else pend.push({ item, im });
     const lab = document.createElement('span');
     if (w) lab.textContent = styleName(w.style);
-    else lab.innerHTML = `Photo ${p.n}<em>${hhmm(p.time)}</em>`;
+    else lab.innerHTML = `${isFlight(p) ? 'Flight' : 'Photo'} ${p.n}<em>${hhmm(p.time)}</em>`;
     b.append(im, lab);
     b.addEventListener('click', e => select(p, w || null, e.shiftKey ? 'range' : (e.metaKey || e.ctrlKey) ? 'toggle' : null));
     // the copy button over the thumbnail puts the picture, at its full size, on the clipboard as a PNG, or with shift
@@ -299,6 +310,8 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'cp'; cp.title = 'Copy'; cp.setAttribute('aria-label', 'Copy'); cp.innerHTML = ICON.copy;
     cp.addEventListener('click', e => { e.stopPropagation(); copy(item, cp, e.shiftKey); });
     const wrap = document.createElement('div'); wrap.className = 'cw'; wrap.append(b, cp);
+    if (!w && isFlight(p) && flight) { const pl = document.createElement('button'); pl.type = 'button'; pl.className = 'pl'; pl.title = 'Play'; pl.setAttribute('aria-label', 'Play'); pl.innerHTML = ICON.play;
+      pl.addEventListener('click', e => { e.stopPropagation(); playFlight(p); }); wrap.append(pl); }
     // and, beneath it, for a picture that records where and when it was taken (or an artwork made from one), the
     // compass returns there
     const sc = sceneOfItem(p, w);
@@ -381,9 +394,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       for (const w of p.works) works.appendChild(card(p, w));
       row.append(card(p, null), works); sheet.appendChild(row);
     }
-    const nw = photos.reduce((a, p) => a + p.works.length, 0);
+    const nw = photos.reduce((a, p) => a + p.works.length, 0), nf = photos.filter(isFlight).length, np = photos.length - nf, of = (n, a, b) => `${n} ${n === 1 ? a : b}`;
     thumbsRun();
-    $(gal, '.sum').textContent = photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} · ${nw} ${nw === 1 ? 'artwork' : 'artworks'}` : '';
+    $(gal, '.sum').textContent = photos.length ? [of(np, 'photo', 'photos'), ...(nf ? [of(nf, 'flight', 'flights')] : []), of(nw, 'artwork', 'artworks')].join(' · ') : '';
   }
   function showSel() {
     bigZoom.reset(); big.textContent = ''; info.textContent = '';
@@ -398,8 +411,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
           c.style.transform = top ? 'rotate(-1deg)' : `translate(${((h - 0.5) * 16).toFixed(1)}%, ${((h2 - 0.5) * 12).toFixed(1)}%) rotate(${((h2 - 0.5) * 16).toFixed(1)}deg)`;
           big.appendChild(c); });
       } else { item.canvas.style.transform = ''; big.appendChild(item.canvas); }
-      const b = document.createElement('b'); b.textContent = sel.w ? styleName(sel.w.style) : `Photo ${sel.p.n}`;
-      const rest = sel.w ? `${m.width} × ${m.height} · Photo ${sel.p.n}`
+      const b = document.createElement('b'); b.textContent = sel.w ? styleName(sel.w.style) : `${isFlight(sel.p) ? 'Flight' : 'Photo'} ${sel.p.n}`;
+      const fk = !sel.w && isFlight(sel.p) && m.flight, fd = fk && Math.round(m.flight.dur || 0);
+      const rest = fk ? `${fk.keys.length} key frames · ${Math.floor(fd / 60)}:${String(fd % 60).padStart(2, '0')}` : sel.w ? `${m.width} × ${m.height} · ${isFlight(sel.p) ? 'Flight' : 'Photo'} ${sel.p.n}`
         : `${m.width} × ${m.height}` + (m.on ? ` · ${Math.round(m.focalLength)} mm · ${fmtF(m.fNumber)} · ${fmtDist(m.focusDistance)} · ${fmtEV(m.ev)}` : '');
       info.append(b, rest);
     }
@@ -410,6 +424,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     $(gal, '[data-a="cp"]').disabled = !(sel && n <= 1);
     $(gal, '[data-a="art"]').disabled = !(sel && !sel.w && n <= 1);
     $(gal, '[data-a="go"]').hidden = !goTo; $(gal, '[data-a="go"]').disabled = !(sel && n <= 1 && sceneOfItem(sel.p, sel.w));
+    const fl = !!(flight && sel && !sel.w && n <= 1 && isFlight(sel.p));   /* a flight is played or made into a film; its picture is not painted, copied or downloaded */
+    for (const k of ['play', 'mp4', 'gif']) $(gal, `[data-a="${k}"]`).hidden = !fl; for (const k of ['art', 'cp', 'dl']) $(gal, `[data-a="${k}"]`).hidden = fl;
+    $(gal, '[data-a="mp4"]').disabled = !canMP4();
   }
   // every item in the order of the sheet: each photo, newest first, followed by its artworks
   const order = () => { const L = []; for (let i = photos.length - 1; i >= 0; i--) { L.push([photos[i], null]); for (const w of photos[i].works) L.push([photos[i], w]); } return L; };
@@ -515,8 +532,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     else if (a === 'del' && sel) {
       // a question first: what is to be deleted, counting the artworks that go with a photograph
       const nP = [...picked].filter(it => photos.includes(it)), nW = [...picked].filter(it => !photos.includes(it) && !nP.some(p => p.works.includes(it))).length;
-      const withW = nP.reduce((k, p) => k + p.works.length, 0), parts = [];
-      if (nP.length) parts.push(`${nP.length} ${nP.length === 1 ? 'photo' : 'photos'}` + (withW ? ` and ${withW} ${withW === 1 ? 'artwork' : 'artworks'} made from ${nP.length === 1 ? 'it' : 'them'}` : ''));
+      const withW = nP.reduce((k, p) => k + p.works.length, 0), parts = [], nF = nP.filter(isFlight).length, nPh = nP.length - nF;
+      if (nPh) parts.push(`${nPh} ${nPh === 1 ? 'photo' : 'photos'}` + (withW ? ` and ${withW} ${withW === 1 ? 'artwork' : 'artworks'} made from ${nPh === 1 ? 'it' : 'them'}` : ''));
+      if (nF) parts.push(`${nF} ${nF === 1 ? 'flight' : 'flights'}`);
       if (nW) parts.push(`${nW} ${nW === 1 ? 'artwork' : 'artworks'}`);
       $(gask, 'h3').textContent = `Delete ${parts.join(' and ')}?`; gask.hidden = false; $(gask, '[data-a="del-no"]').focus();
     }
@@ -530,7 +548,9 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       for (const p of touched) if (photos.includes(p)) store.put(p);
       sel = null; picked.clear(); build(); changed();
     }
-    else if (a === 'art' && sel && !sel.w) openArt(sel.p);
+    else if (a === 'art' && sel && !sel.w && !isFlight(sel.p)) openArt(sel.p);
+    else if (a === 'play' && sel && isFlight(sel.p) && flight) playFlight(sel.p);
+    else if ((a === 'mp4' || a === 'gif') && sel && isFlight(sel.p) && flight) { const f = sel.p.meta.flight; close(); flight.film(f, a); }
     else if (a === 'backup') backup();
     else if (a === 'restore') pickBackup();
     else if (a === 'rs-yes') restoreConfirmed();

@@ -81,7 +81,7 @@ const DEPTH_FN = `
   uniform float uNear, uFar;
   float linZ(float d){ return uNear*uFar/(uFar-d*(uFar-uNear)); }`;
 
-export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, allowed = () => true, onShutter = null, quickOk = null, cameraKeyOk = null, onCopy = null, sceneOf = null, goTo = null, onChange = null, onGalleryClose = null }) {
+export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, allowed = () => true, onShutter = null, quickOk = null, cameraKeyOk = null, onCopy = null, sceneOf = null, goTo = null, onChange = null, onGalleryClose = null, flight = null }) {
   // afPt: where the AF point stands, as fractions of the window's width and height from its top left; null at the
   // centre of the frame
   const S = { on: false, focal: 35, fNumber: 2.8, focus: 5, autofocus: true, ev: 0, vignette: 0, ratio: 0, afTarget: 5, afT: 0, af: false, afPt: null };
@@ -470,7 +470,7 @@ export function createPhoto({ renderer, scene, camera, canvas, origin, onFov, al
   const afEl = hud.querySelector('.af'), modeEl = hud.querySelector('.mode'), rollEl = hud.querySelector('.roll'), deckEl = hud.querySelector('.deck');
   const vignette = document.querySelector('.vignette');
 
-  const G = createGallery({ renderer, scene, camera, origin, goTo, onChange, onClose: () => { canvas.focus && canvas.focus(); onGalleryClose && onGalleryClose(); }, onLoad: () => setRoll() });
+  const G = createGallery({ renderer, scene, camera, origin, goTo, onChange, flight, onClose: () => { canvas.focus && canvas.focus(); onGalleryClose && onGalleryClose(); }, onLoad: () => setRoll() });
   function setRoll(c) {
     const n = G.photos.length; rollEl.querySelector('b').textContent = n ? String(n) : '';
     const p = G.photos[n - 1]; rollEl.classList.toggle('has', !!p);
