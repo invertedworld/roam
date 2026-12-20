@@ -143,7 +143,7 @@ export class Ground {
     });
     this.horizon = new Horizon(); this.tmp = new THREE.Vector3(); this.fr = new THREE.Frustum(); this.box = new THREE.Box3(); this.pm = new THREE.Matrix4();
   }
-  key(l, i, j) { return l + ',' + i + ',' + j; }
+  key(l, i, j) { return (l * 2097152 + i + 1048576) * 2097152 + j + 1048576; }   // a number, which is found in a map far faster than text
   reach(l) { return (MIN << l) * REACH * this.detail; }
   request(l, i, j, pri) {
     const k = this.key(l, i, j); let p = this.pieces.get(k); if (p) { p.used = this.tick; if (!p.ready && p.job) p.job.pri = pri; return p; }
