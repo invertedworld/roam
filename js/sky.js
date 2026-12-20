@@ -26,7 +26,7 @@ vec4 noise3(vec3 p){ return textureLod(uPuff,p,0.); }
 float cell(vec4 a){ return dot(a.gba,vec3(.64,.265,.095))-.485; }
 float form(vec3 p,int fine){ float h=(p.y-uCloud.z)/uCloud.w; if(h<0.||h>1.) return -1.; vec3 q=vec3(p.x,p.y,p.z)+vec3(uCloudOff.x,0.,uCloudOff.y)*16384.; q.xz+=900.*(textureLod(uNoise,CR3*q.xz/23700.,1.).rg-.5); vec4 m=noise3(vec3(CR1*q.xz,q.y).xzy/3100.); float raw=cloudForm(p.xz+520.*(m.gb-.5)*(.3+h));
   float heap=min(raw*3.1-h*h*1.25-h*.12+.05,h*7.), layer=min(raw*3.4+.1,min(h*6.,(1.-h)*2.2)-.1), d=mix(layer,heap,uCloud.y); if(d<-.72) return d;
-  vec4 a=noise3(vec3(CR2*q.xz,q.y).xzy/1730.+.064*(m.brg-.5)); d+=(.85*cell(a)+.42*(a.r-.5)+.3*(m.r-.5))*mix(.55,1.,uCloud.y); if(fine<1||d<-.35) return d; vec4 b=noise3(vec3(CR3*q.xz,q.y).xzy/690.+.046*(a.rab-.5)); d+=.4*cell(b); if(fine<2) return d; vec4 c=noise3(vec3(CR1*q.xz,q.y+90.).xzy/290.+.041*(b.rga-.5)); d+=.19*cell(c); if(fine>2) d+=.09*cell(noise3(q/118.+.05*(c.rab-.5))); return d; }
+  vec4 a=noise3(vec3(CR2*q.xz,q.y).xzy/1730.+.064*(m.brg-.5)); d+=(.85*cell(a)+.42*(a.r-.5)+.3*(m.r-.5))*mix(.55,1.,uCloud.y); if(fine<1||d<-.35) return d; vec4 b=noise3(vec3(CR3*q.xz,q.y).xzy/690.+.046*(a.rab-.5)); d+=.4*cell(b); if(fine<2) return d; vec4 c=noise3(vec3(CR1*q.xz,q.y+90.).xzy/290.+.041*(b.rga-.5)); d+=.19*cell(c); if(fine>2){ vec4 e=noise3(q/118.+.05*(c.rab-.5)); d+=.11*cell(e); if(fine>3) d+=.07*cell(noise3(vec3(CR2*q.xz,q.y+40.).xzy/44.+.05*(e.gba-.5))); } return d; }
 float mask(float d){ return smoothstep(-.018,.181,d); }
 `;
 const PANO = NOISE + CLOUD + /* glsl */`
@@ -48,10 +48,10 @@ void main(){
   // high ice cloud in combed streaks
   if(uCirrus>.01){ vec2 q=d.xz/(d.y+.06)*8000./32768.+uCloudOff*.6; q+=.03*(texture2D(uNoise,q*2.).rg-.5); float s=texture2D(uNoise,vec2(q.x*1.2+q.y*.5,q.y*4.5-q.x*1.4)).r*.55+texture2D(uNoise,q*1.3+.2).g*.65; s=smoothstep(.78-uCirrus*.42,1.05-uCirrus*.3,s)*uCirrus*smoothstep(.02,.2,d.y); float f=pow(max(dot(d,uSky),0.),6.); c=mix(c,uKey*(.14+.5*f)+uSkyLight*1.15,s*.75); tr*=1.-s*.6; }
   if(uCloud.x>.01){
-    float b0=uCloud.z-uCloudE, t0=b0/max(d.y,.012), t1=min((b0+uCloud.w)/max(d.y,.012),t0+min(uCloud.w*4.5,11000.)); t0=min(t0,45000.); t1=max(t1,t0+1.); float st=max((t1-t0)/110.,22.+t0*.0035), t=t0+st*fract(h12(gl_FragCoord.xy)+uTurn*.618034), T=1.; vec3 L=vec3(0); float mu=dot(d,uSky), far=0., w=0., ext=mix(.02,.034,uStorm);
+    float b0=uCloud.z-uCloudE, t0=b0/max(d.y,.012), t1=min((b0+uCloud.w)/max(d.y,.012),t0+min(uCloud.w*4.5,11000.)); t0=min(t0,45000.); t1=max(t1,t0+1.); float st=max((t1-t0)/110.,22.+t0*.0035), t=t0+st*fract(h12(gl_FragCoord.xy)+uTurn*.618034), T=1.; vec3 L=vec3(0); float mu=dot(d,uSky), far=0., w=0., ext=mix(.045,.065,uStorm);
     float phase=.22+.335*lobe(mu,.64)+.043*lobe(mu,.89)+.13*lobe(mu,-.28);
-    bool in_=false; for(int i=0;i<190;i++){ if(t>t1||T<.012) break; vec3 q=d*t+vec3(0.,uCloudE,0.); float e=form(q,0); if(e<-.45){ in_=false; t+=st*(e<-.65?2.2:1.2); continue; } e=form(q,t<14000.?3:2); float k=mask(e);
-      if(k>.002){ float o=.35*k; for(int j=1;j<5;j++){ float l=j==1?32.:j==2?95.:j==3?230.:520.; o+=mask(form(q+uSky*l,j<3?2:1))*(j==1?45.:j==2?95.:j==3?200.:380.)*.018; } float h=clamp((q.y-uCloud.z)/uCloud.w,0.,1.), open_=clamp(.25+h*.9-e*.5,0.,1.);
+    bool in_=false; for(int i=0;i<190;i++){ if(t>t1||T<.012) break; vec3 q=d*t+vec3(0.,uCloudE,0.); float e=form(q,0); if(e<-.45){ in_=false; t+=st*(e<-.65?2.2:1.2); continue; } e=form(q,t<6000.?4:t<14000.?3:2); float k=mask(e);
+      if(k>.002){ float o=.35*k; for(int j=1;j<5;j++){ float l=j==1?32.:j==2?95.:j==3?230.:520.; o+=mask(form(q+uSky*l,j<2&&t<6000.?3:j<3?2:1))*(j==1?45.:j==2?95.:j==3?200.:380.)*.018; } float h=clamp((q.y-uCloud.z)/uCloud.w,0.,1.), open_=clamp(.25+h*.9-e*.5,0.,1.);
         float beam=phase*exp(-o), many=(.406+.103*mu)*exp(-.32*o)+(.221+.02*mu)*exp(-.094*o)+.068*exp(-.034*o); vec3 fill=uSkyLight*(.2+.2*h+(.3+.45*h)*open_)*mix(1.,.6,uStorm*(1.-h))+uKey*.045*(1.-h)*(1.-uStorm); float shoulder=mix(1.,.49*mix(.42,1.,open_)+.06,smoothstep(.03,.91,-mu)*.55);
         vec3 c2=(uKey*(beam*.8+many*1.12)*shoulder+fill); float x=T*(1.-exp(-k*ext*st*.45)); L+=x*c2; far+=x*t; w+=x; T-=x; } t+=st*.45; }
     T*=smoothstep(.012,.03,T); float fade=w>0.?exp(-far/w*2.6e-5*(1.+uTurb*.3)):1.; vec3 haze=c; c=c*T+mix(haze*(1.-T),L,fade); tr*=T; }
