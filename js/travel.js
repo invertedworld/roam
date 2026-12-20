@@ -9,9 +9,10 @@ export function show(src, fov, aspect) {
 }
 export const progress = v => { if (now) now.bar.style.width = v * 100 + '%'; };
 export const going = () => !!now;
+export let came = false;   /* this page was made for the place of a picture */
 // for a place in another world, whose page loads afresh: the picture is left behind for it
 export function leave(canvas, fov, aspect) { try { sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), src: canvas.toDataURL('image/jpeg', 0.9), fov, aspect })); } catch (e) { console.warn('picture', e.message); } }
-export function arrive() { try { const g = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); if (g && typeof g.src === 'string' && Date.now() - g.t < 60000) show(g.src, g.fov, g.aspect); } catch { /* storage unavailable */ } if (!now) document.documentElement.classList.remove('going'); }
+export function arrive() { try { const g = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); if (g && typeof g.src === 'string' && Date.now() - g.t < 60000) { show(g.src, g.fov, g.aspect); came = true; } } catch { /* storage unavailable */ } if (!now) document.documentElement.classList.remove('going'); }
 export function reveal(viewFov) {
   const G = now; if (!G) return; now = null; removeEventListener('resize', G.put); G.rail.remove(); const { el, im, aspect: a } = G, W = innerWidth, H = innerHeight, f = frame(W, H, a), h0 = Math.max(H, W / a), h1 = G.fov > 0 ? H * Math.tan(G.fov * Math.PI / 360) / Math.tan(viewFov * Math.PI / 360) : h0, io = x => x < 0.5 ? 4 * x * x * x : 1 - (2 - 2 * x) ** 3 / 2;
   const box = (l, t, w, h) => Object.assign(im.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' }); im.style.maskComposite = 'intersect'; const t0 = performance.now() + 250, t1 = t0 + 1350;

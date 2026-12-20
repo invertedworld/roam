@@ -311,7 +311,7 @@ const GPU_ADJ = "Graphics settings have been adjusted to suit your system's capa
 const GPU_TEXT = { none: ['No graphics processor', GPU_ADJ], low: ['Built-in graphics', GPU_ADJ] };
 // on a desktop, a greeting naming the help key once the world is on the screen, though not on arriving at a shared scene
 let toastT; const toast = (text, ms = 1600) => { const el = $('toast'); el.textContent = text; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms); };
-const welcome = () => { if (!touch && !shared && !travel.going() && !q.has('test')) toast('Welcome! Press H for help', 6000); };
+const welcome = () => { if (!touch && !shared && !travel.going() && !travel.came && !q.has('test')) toast('Welcome! Press H for help', 6000); };
 function gpuNote() {
   const t = GPU_TEXT[G.tier], box = $('gpu'), g = k => box.querySelector(`[data-g=${k}]`); if (!t || (G.tier === 'low' && touch) || q.has('test') || store.get('gpuNote', false)) return welcome();
   $('gpuH').textContent = t[0]; g('text').textContent = t[1]; g('chip').textContent = G.name; g('chip').hidden = !G.name; document.exitPointerLock?.(); for (const k in key) key[k] = false; box.hidden = false; g('ok').focus();
