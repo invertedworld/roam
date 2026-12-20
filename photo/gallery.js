@@ -65,6 +65,7 @@ export const ICON = {
   backup: svg('<path d="M4.5 8.5h15v11h-15zM3.5 4.5h17v4h-17zM10 12h4"/>'),
   restore: svg('<path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4.5h14"/>'),
   play: svg('<path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/>'),
+  pen: svg('<path d="M4.5 19.5l1-4.2L15.8 5a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.7 18.5z"/><path d="M13.8 7l3.2 3.2"/>'),
 };
 
 // zooming and panning a picture in its frame: a pinch on a trackpad or a touch screen, or the mouse wheel, zooms about
@@ -259,6 +260,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
       <div class="view"><div class="big"></div>
         <div class="foot"><div class="info"></div>
           <button class="pri" data-a="play" title="Play the flight" hidden>${ICON.play}<span>Play</span></button>
+          <button data-a="edit" title="Edit the key frames of the flight" hidden>${ICON.pen}<span>Edit</span></button>
           <button data-a="mp4" title="Make the flight into an MP4 film and download it" hidden>${ICON.download}<span>MP4</span></button>
           <button data-a="gif" title="Make the flight into an animated GIF and download it" hidden>${ICON.download}<span>GIF</span></button>
           <button class="pri" data-a="art" title="Art Studio">${ICON.easel}<span>Art Studio</span></button>
@@ -425,7 +427,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     $(gal, '[data-a="art"]').disabled = !(sel && !sel.w && n <= 1);
     $(gal, '[data-a="go"]').hidden = !goTo; $(gal, '[data-a="go"]').disabled = !(sel && n <= 1 && sceneOfItem(sel.p, sel.w));
     const fl = !!(flight && sel && !sel.w && n <= 1 && isFlight(sel.p));   /* a flight is played or made into a film; its picture is not painted, copied or downloaded */
-    for (const k of ['play', 'mp4', 'gif']) $(gal, `[data-a="${k}"]`).hidden = !fl; for (const k of ['art', 'cp', 'dl']) $(gal, `[data-a="${k}"]`).hidden = fl;
+    for (const k of ['play', 'edit', 'mp4', 'gif']) $(gal, `[data-a="${k}"]`).hidden = !fl; for (const k of ['art', 'cp', 'dl']) $(gal, `[data-a="${k}"]`).hidden = fl;
     $(gal, '[data-a="mp4"]').disabled = !canMP4();
   }
   // every item in the order of the sheet: each photo, newest first, followed by its artworks
@@ -444,6 +446,13 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     for (const it of [...picked]) if (!photos.includes(it) && !photos.some(p => p.works.includes(it))) picked.delete(it);
     if (!sel) picked.clear(); buildSheet(); showSel(); }
 
+  // an edited flight is kept in place of the one it was made from, with a new picture when its first key frame has changed
+  const pid = p => p.id || (p.id = `${p.time}-${p.n}`);
+  function saveFlight(id, f, c) {
+    const p = photos.find(q => pid(q) === id); if (!p) return;
+    if (c) { const m = { ...c.photo }; delete m.depth; delete m.flight; p.canvas = c; p.blob = null; p.thumb = null; p.meta = { ...m, flight: f }; } else p.meta = { ...p.meta, flight: f };
+    store.put(p); changed(); if (!gal.hidden) build();
+  }
   function add(c) {
     const meta = { ...c.photo }; delete meta.depth;
     const p = { n: ++count, canvas: c, meta, time: meta.time || Date.now(), works: [] };
@@ -550,6 +559,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     }
     else if (a === 'art' && sel && !sel.w && !isFlight(sel.p)) openArt(sel.p);
     else if (a === 'play' && sel && isFlight(sel.p) && flight) playFlight(sel.p);
+    else if (a === 'edit' && sel && isFlight(sel.p) && flight) { const p = sel.p; flight.edit(p.meta.flight, p.canvas, pid(p)); close(); }
     else if ((a === 'mp4' || a === 'gif') && sel && isFlight(sel.p) && flight) { const f = sel.p.meta.flight, c = sel.p.canvas; close(); flight.film(f, a, c); }
     else if (a === 'backup') backup();
     else if (a === 'restore') pickBackup();
@@ -836,6 +846,6 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     return true;
   }
 
-  return { add, open, close, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
+  return { add, saveFlight, open, close, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
     get settings() { return QS; }, openArt: i => openArt(photos[i]), select: (i, j) => select(photos[i], j == null ? null : photos[i].works[j]) };
 }
