@@ -33,6 +33,9 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 #menu{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;width:44px;height:44px;padding:0;background:var(--panel);display:none}#stick{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border:2px solid rgba(255,255,255,.35);border-radius:50%;display:none;pointer-events:none}#stick i{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.4)}
 @media(pointer:coarse){#menu{display:block}}@media(max-width:680px){#panel{padding:14px 16px;top:calc(68px + env(safe-area-inset-top));bottom:calc(12px + env(safe-area-inset-bottom));height:auto;width:calc(100vw - 24px)}.tab{grid-template-columns:1fr}#panel nav{margin:0;order:3;width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}#panel nav button{padding-left:4px;padding-right:4px;text-align:center}.row{grid-template-columns:minmax(90px,38%) 1fr 48px;gap:8px}}
 </style>
+<script>/* on the way to the place of a picture the page is made afresh with the picture over it: the loading screen is not shown beneath it */
+try { const g = JSON.parse(sessionStorage.getItem('albion.goThere') || 'null'); if (g && Date.now() - g.t < 60000) document.documentElement.classList.add('going'); } catch (e) { }</script>
+<style>html.going,html.going body{background:#0c100b}html.going #load{display:none}</style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
@@ -123,6 +126,7 @@ input[type=range]{width:100%;accent-color:var(--on);margin:0}select,button,input
 <div id="tele"><span id="teleMag"></span></div>
 <div id="trip" hidden><div><span>Travelling</span><b><i></i></b></div></div>
 <div id="load"><div><span id="loadText">Building the world: 0%</span><b><i id="bar"></i></b></div></div>
+<script type="module">import { arrive } from './js/travel.js'; arrive();</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
