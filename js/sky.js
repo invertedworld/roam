@@ -116,13 +116,13 @@ export class Sky {
   /* a picture made more than 400 m away cannot be lined up with this one: it is dropped, and not blended in where it lay */
   apart(out, a, b) { const x = (a.x - b.x) * 16384, z = (a.y - b.y) * 16384, far = this.far = Math.abs(x) + Math.abs(z) > 400; return out.set(far ? 0 : x, far ? 0 : z, U.uCloud.value.z + 0.3 * U.uCloud.value.w - this.u.uCloudE.value); }
   /* The map of the clouds' shadows: for each point of the cloud base within 4.5 km, the light left after the sun's ray has
-     crossed the layer through the same clouds the sky shows. It is made again every eighth frame, and at once when the eye
+     crossed the layer through the same clouds the sky shows. It is made again every eighth frame, and slid along with the clouds in between, and at once when the eye
      has gone far from its centre. */
   shade(r) {
-    if (!this.u.uPuff.value) return; const S = 9000, n = 384, px = S / n, c = U.uCam.value, o = U.uCloudShO.value; this.shT = (this.shT || 0) + 1;
+    if (!this.u.uPuff.value) return; const S = 9000, n = 384, px = S / n, c = U.uCam.value, o = U.uCloudShO.value; this.shT = (this.shT || 0) + 1; const f = U.uCloudOff.value; if (this.shF) U.uCloudShD.value.set((f.x - this.shF.x) * 16384, (f.y - this.shF.y) * 16384);   /* the map is slid along with the clouds between its makings */
     if (o.z > 0 && this.shT % 8 && Math.abs(c.x - o.x) < S * 0.15 && Math.abs(c.z - o.y) < S * 0.15) return;
     if (!this.shadeRT) { this.shadeRT = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false }); U.uCloudSh.value = this.shadeRT.texture;
       this.shadePass = new Pass(NOISE + CLOUD + 'precision highp sampler3D; uniform sampler3D uPuff; uniform vec3 uSun; varying vec2 vUv;\n' + FORM + `void main(){ vec2 b=uCloudShO.xy+(vUv-.5)*uCloudShO.z; vec3 s=vec3(uSun.x,max(uSun.y,.12),uSun.z)/max(uSun.y,.12); float st=uCloud.w/10., l=st*length(s), od=0.; for(int i=0;i<10;i++){ vec3 p=vec3(b.x,uCloud.z,b.y)+s*(float(i)+.5)*st; od+=mask(form(p,1))*l; } gl_FragColor=vec4(exp(-od*.02),0.,0.,1.); }`, { uPuff: this.u.uPuff }); }
-    o.set(Math.round(c.x / px) * px, Math.round(c.z / px) * px, S); this.shadePass.render(r, this.shadeRT);
+    o.set(Math.round(c.x / px) * px, Math.round(c.z / px) * px, S); this.shadePass.render(r, this.shadeRT); this.shF = (this.shF || f.clone()).copy(f); U.uCloudShD.value.set(0, 0);
   }
 }
