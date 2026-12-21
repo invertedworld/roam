@@ -269,7 +269,7 @@ export function createFlight(o) {
   function reshape() { const t = ed.t; ed.P = plan(ed.f.keys, ed.f.speed); ed.f.dur = ed.P.dur; ed.path = null; ed.t = t == null ? null : Math.min(t, ed.P.dur); }
   const bendable = () => ed && !play && !film && ed.t == null;
   function quit() { if (!ed) return; ed = null; hide(); view.hidden = true; dock.hidden = true; o.canvas.style.cursor = ''; changed(); }
-  function preview() { if (!ed) return; playFlight(ed.f, null, true); }
+  function preview() { if (!ed || play) return; if (head() >= ed.P.dur - 0.05) { ed.sel = 0; ed.t = null; } playFlight(ed.f, null, true); }   /* from its end the flight is played again from the beginning */
 
   /* scrubbing: the eye is put at a moment of the flight, in its conditions; near a key frame's moment it holds to that key frame */
   const keyAt = i => moment(ed.P, ed.P.T[i]);
