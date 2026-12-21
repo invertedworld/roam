@@ -34,8 +34,39 @@ export function plan(keys, speed = 1) {
     T.push(T[i - 1] + (2 + 1.1 * Math.sqrt(d) + 1.6 * turn + 0.35 * Math.abs(b.hour - a.hour) + (a.season !== b.season ? 3 : 0)) / ((a.speed || 1) * (speed || 1)));
   }
   const D = T[T.length - 1], E = Math.min(2.5, D / 3);
-  return { K, T, D, E, dur: D + E };
+  return { K, T, D, E, dur: D + E, ...shape(K, T) };
 }
+/* the way through the air, which the timing does not bend: a Bezier curve from each key frame to the next, whose handles
+   lie along the tangent at each key frame, a third of the chord to the key frame before or after from it. The tangent is
+   that of a curve through the key frames spaced by the chords between them (one-sided at either end), unless the key
+   frame has a handle of its own (hand, the offset of its handle toward the next, in metres), when the handle on the other
+   side lies opposite it, so that the way stays smooth. Along each segment the pace eases from that at the key frame at
+   its start to that at its end, where it is the mean of those of the segments either side, while the segment keeps its
+   time */
+const V = k => [k.x, k.Y, k.z];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, f = 1) => [a[0] + b[0] * f, a[1] + b[1] * f, a[2] + b[2] * f], len = a => Math.hypot(a[0], a[1], a[2]);
+function bez(B, t) { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return [0, 1, 2].map(j => a * B[0][j] + b * B[1][j] + c * B[2][j] + d * B[3][j]); }
+function shape(K, T) {
+  const n = K.length, c = [], d = [];
+  for (let i = 0; i < n - 1; i++) c.push(Math.max(0.01, len(sub(V(K[i + 1]), V(K[i])))));
+  for (let j = 0; j < n; j++) { const k = K[j], ho = j < n - 1 ? c[j] : c[j - 1];
+    d.push(k.hand ? k.hand.map(v => v * 3 / ho) : j === 0 ? sub(V(K[1]), V(K[0])).map(v => v / c[0]) : j === n - 1 ? sub(V(K[j]), V(K[j - 1])).map(v => v / c[j - 1]) : sub(V(K[j + 1]), V(K[j - 1])).map(v => v / (c[j - 1] + c[j]))); }
+  const S = [], p = [];
+  for (let i = 0; i < n - 1; i++) {
+    const B = [V(K[i]), add(V(K[i]), d[i], c[i] / 3), add(V(K[i + 1]), d[i + 1], -c[i] / 3), V(K[i + 1])], tab = [0]; let q = B[0];
+    for (let k = 1; k <= 32; k++) { const r = bez(B, k / 32); tab.push(tab[k - 1] + len(sub(r, q))); q = r; }
+    S.push({ B, tab, L: tab[32] }); p.push(tab[32] / Math.max(1e-3, T[i + 1] - T[i]));
+  }
+  for (let i = 0; i < n - 1; i++) { const v0 = i ? (p[i - 1] + p[i]) / 2 : p[i], v1 = i < n - 2 ? (p[i] + p[i + 1]) / 2 : p[i], q = Math.max(p[i], 1e-6); S[i].m0 = Math.min(3, v0 / q); S[i].m1 = Math.min(3, v1 / q); }
+  return { S, c, d };
+}
+// the point of segment i reached at the fraction s of its time
+function at(P, i, s) {
+  const G = P.S[i], s2 = s * s, s3 = s2 * s, f = clamp(-2 * s3 + 3 * s2 + (s3 - 2 * s2 + s) * G.m0 + (s3 - s2) * G.m1, 0, 1), want = f * G.L, tab = G.tab; let k = 0;
+  if (G.L < 1e-4) return bez(G.B, s); while (k < 31 && tab[k + 1] < want) k++; return bez(G.B, (k + clamp((want - tab[k]) / Math.max(1e-9, tab[k + 1] - tab[k]), 0, 1)) / 32);
+}
+/* the handles of key frame j, before and after it, in the world */
+function handles(P, j) { const n = P.K.length, k = V(P.K[j]); return [j > 0 ? add(k, P.d[j], -P.c[j - 1] / 3) : null, j < n - 1 ? add(k, P.d[j], P.c[j] / 3) : null]; }
 /* the time along the curve at a moment of the playing: the pace follows a smoothstep up from rest over the first E
    seconds and down to rest over the last, and is even between */
 const S = x => x * x * x * (1 - x / 2);
@@ -43,7 +74,7 @@ function along(P, t) {
   const { D, E, dur } = P; t = clamp(t, 0, dur); if (E <= 0) return Math.min(t, D);
   return t < E ? E * S(t / E) : t > dur - E ? D - E * S((dur - t) / E) : E / 2 + t - E;
 }
-// a value along the curve through the key frames (Catmull-Rom, with the times between them uneven)
+// a value along the curve through the key frames, for the turning of the view (Catmull-Rom, with the times between them uneven)
 function curve(P, f, t) {
   const { K, T } = P, n = K.length; let i = 0; while (i < n - 2 && t > T[i + 1]) i++;
   const h = T[i + 1] - T[i], s = clamp((t - T[i]) / h, 0, 1), m = j => { const a = Math.max(0, j - 1), b = Math.min(n - 1, j + 1); return (f(K[b]) - f(K[a])) / (T[b] - T[a]); };
@@ -94,8 +125,8 @@ export function createFlight(o) {
   /* ---------- the eye and the conditions at a moment of a flight ---------- */
   // where the eye is at a time u along the curve: between two key frames made on foot it keeps to the ground, and in flight it keeps above it
   function spot(P, u) {
-    const [i, s] = segment(P, u), a = P.K[i], b = P.K[i + 1], x = curve(P, k => k.x, u), z = curve(P, k => k.z, u), g = o.ground.heightAt(x, z);
-    let Y = curve(P, k => k.Y, u); if (g !== null) Y = !a.fly && !b.fly ? g + lerp(a.Y - a.y, b.Y - b.y, s) : Math.max(Y, g + 0.9);
+    const [i, s] = segment(P, u), a = P.K[i], b = P.K[i + 1], [x, Y0, z] = at(P, i, s), g = o.ground.heightAt(x, z);
+    let Y = Y0; if (g !== null) Y = !a.fly && !b.fly ? g + lerp(a.Y - a.y, b.Y - b.y, s) : Math.max(Y, g + 0.9);
     return { i, s, a, b, x, Y, z };
   }
   function pose(P, t) {
@@ -167,7 +198,8 @@ export function createFlight(o) {
      toward its view, and the path between them as a line with a dot at every second of the playing. Motes of light run
      along the path at the pace the flight would take. A ring is chosen with a click (or a tap); Enter puts the view from
      here in its place, I puts a new one from here after it (Shift+I before it, or at the playhead when that lies between
-     two), Delete takes it out, and Page Up and Page Down go to the next and the one before. Space plays the flight from
+     two), Delete takes it out, the handles of the chosen one bend the path through it (with Shift, up or down; a double-click
+     gives them up), and Page Up and Page Down go to the next and the one before. Space plays the flight from
      the playhead and pauses it. Each change is kept in the gallery at once. The speed of the segment from the chosen key
      frame to the next, and of the whole flight, are set on two sliders, each from a quarter to four times.
 
@@ -226,6 +258,14 @@ export function createFlight(o) {
     if (!ed || ed.t != null) return; const n = ed.f.keys.length; if (n <= 2) return o.note('A flight needs two key frames');
     const i = ed.sel; ed.f.keys.splice(i, 1); if (i === 0) ed.stale = true; ed.sel = Math.min(i, n - 2); replan(); sync(); save(); o.note(`Key frame ${i + 1} deleted`);
   }
+  /* a handle of the chosen key frame put at the point q, the other turning with it; reset, its own handles are given up */
+  function bend(j, which, q) {
+    const P = ed.P, n = P.K.length, k = V(P.K[j]), off = sub(q, k), d = which ? off.map(v => v * 3 / P.c[j]) : off.map(v => -v * 3 / P.c[j - 1]), ho = j < n - 1 ? P.c[j] : P.c[j - 1];
+    ed.f.keys[j].hand = d.map(v => Math.round(v * ho / 3 * 100) / 100); reshape();
+  }
+  function unbend(j) { if (!ed.f.keys[j]?.hand) return; delete ed.f.keys[j].hand; reshape(); save(); o.note(`The path through key frame ${j + 1} follows itself again`); }
+  function reshape() { const t = ed.t; ed.P = plan(ed.f.keys, ed.f.speed); ed.f.dur = ed.P.dur; ed.path = null; ed.t = t == null ? null : Math.min(t, ed.P.dur); }
+  const bendable = () => ed && !play && !film && ed.t == null;
   function quit() { if (!ed) return; ed = null; hide(); view.hidden = true; dock.hidden = true; o.canvas.style.cursor = ''; changed(); }
   function preview() { if (!ed) return; playFlight(ed.f, null, true); }
 
@@ -251,8 +291,10 @@ export function createFlight(o) {
     ed.path = { line, ticks };
   }
   // the motes: one every two seconds of the playing, each where the eye would be that long after the last
-  const motes = () => { const P = ed.P, c = performance.now() / 1000, out = []; for (let k = 0; k < Math.ceil(P.dur / 2); k++) { const t = (c + k * 2) % P.dur, u = along(P, t); out.push([curve(P, q => q.x, u), curve(P, q => q.Y, u), curve(P, q => q.z, u), Math.min(1, t / 0.8, (P.dur - t) / 0.8)]); } return out; };
+  const motes = () => { const P = ed.P, c = performance.now() / 1000, out = []; for (let k = 0; k < Math.ceil(P.dur / 2); k++) { const t = (c + k * 2) % P.dur, u = along(P, t); const [i, s] = segment(P, u); out.push([...at(P, i, s), Math.min(1, t / 0.8, (P.dur - t) / 0.8)]); } return out; };
   const glow = (g, x, y, r, a) => { const G = g.createRadialGradient(x, y, 0, x, y, r * 3); G.addColorStop(0, `rgba(255,244,200,${a})`); G.addColorStop(0.3, `rgba(240,200,90,${a * 0.55})`); G.addColorStop(1, 'rgba(240,200,90,0)'); g.fillStyle = G; g.beginPath(); g.arc(x, y, r * 3, 0, Math.PI * 2); g.fill(); };
+  const knob = (g, p, q, own) => { g.setLineDash([5, 4]); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.lineWidth = 1.4; g.strokeStyle = '#fff3c4'; g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(q[0], q[1] - 6); g.lineTo(q[0] + 6, q[1]); g.lineTo(q[0], q[1] + 6); g.lineTo(q[0] - 6, q[1]); g.closePath(); g.fillStyle = own ? '#e8c95a' : '#fff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke(); };
   const pulse = (g, k, x, y) => { const b = ed.born.get(k); if (!b) return; const a = (performance.now() - b) / 900; if (a >= 1) return; g.strokeStyle = `rgba(232,201,90,${1 - a})`; g.lineWidth = 2.5 * (1 - a) + 0.5; g.beginPath(); g.arc(x, y, 9 + a * 34, 0, Math.PI * 2); g.stroke(); };
 
   // the colour of the sky at a moment of the flight: night, the glow of the sun about the horizon, day, and grey under cloud
@@ -318,6 +360,7 @@ export function createFlight(o) {
     const F = g.createRadialGradient(ex, ey, 0, ex, ey, 30); F.addColorStop(0, 'rgba(255,240,190,.55)'); F.addColorStop(1, 'rgba(255,240,190,0)'); g.fillStyle = F; g.beginPath(); g.moveTo(ex, ey); g.arc(ex, ey, 30, a - w, a + w); g.closePath(); g.fill();
     g.beginPath(); g.arc(ex, ey, 3.6, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#c0392b'; g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 9px system-ui, sans-serif'; ed.pins = [];
+    ed.mh = []; if (bendable()) { const j = ed.sel, k = ed.P.K[j], p = M(k.x, k.z); handles(ed.P, j).forEach((h, which) => { if (!h) return; const q = M(h[0], h[2]); knob(g, p, q, !!ed.f.keys[j].hand); ed.mh.push([which, q[0], q[1]]); }); }
     ed.f.keys.forEach((k, i) => { const [x, y] = M(k.x, k.z), s = i === sel && ed.t == null; pulse(g, k, x, y); g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fillStyle = s ? '#e8c95a' : 'rgba(24,24,24,.72)'; g.fill(); g.lineWidth = 1.3; g.strokeStyle = s ? '#fff8e0' : '#fff'; g.stroke(); g.fillStyle = s ? '#1d1a10' : '#fff'; g.fillText(String(i + 1), x, y + 0.5); ed.pins.push([i, x, y]); });
     // north, and the scale
     g.font = '600 10px system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('N', 12, 18); g.beginPath(); g.moveTo(12, 4); g.lineTo(15.5, 10); g.lineTo(8.5, 10); g.closePath(); g.fill();
@@ -353,6 +396,7 @@ export function createFlight(o) {
       g2.beginPath(); g2.arc(p[0], p[1], R, 0, Math.PI * 2); g2.fillStyle = sel ? '#e8c95a' : 'rgba(24,24,24,.6)'; g2.fill(); g2.lineWidth = 1.6; g2.strokeStyle = sel ? '#fff8e0' : '#fff'; g2.stroke();
       g2.fillStyle = sel ? '#1d1a10' : '#fff'; g2.fillText(String(i + 1), p[0], p[1] + 0.5); ed.marks.push([i, p[0], p[1]]);
     });
+    ed.hmarks = []; if (bendable()) { const j = ed.sel, k = ed.P.K[j], p = at(k.x, k.Y, k.z); handles(ed.P, j).forEach((h, which) => { const q = h && at(h[0], h[1], h[2]); if (!q) return; knob(g2, p || q, q, !!ed.f.keys[j].hand);   /* standing at the key frame, its handle ahead is still shown */ ed.hmarks.push([which, q[0], q[1]]); }); }
   }
 
   /* the timeline and the map under the pointer: a key frame is chosen with a click, and a drag moves the playhead (on the map, along the path) */
@@ -360,24 +404,35 @@ export function createFlight(o) {
   function drag(el, pick, move) {
     el.addEventListener('pointerdown', e => {
       if (!ed || film || e.button) return; e.preventDefault(); e.stopPropagation(); stopPlay(); try { el.setPointerCapture(e.pointerId); } catch {} const b = el.getBoundingClientRect(), x0 = e.clientX - b.left, y0 = e.clientY - b.top, k = pick(x0, y0); let moved = false;
-      if (k === null) move(x0, y0);
-      const mv = ev => { const x = ev.clientX - b.left, y = ev.clientY - b.top; if (!moved && Math.hypot(x - x0, y - y0) < 4) return; moved = true; move(x, y); };
-      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (!moved && k !== null) { settle(); goTo(k); } else settle(); };
+      if (k === null) move(x0, y0, k);
+      const mv = ev => { const x = ev.clientX - b.left, y = ev.clientY - b.top; if (!moved && Math.hypot(x - x0, y - y0) < 4) return; moved = true; move(x, y, k); };
+      const up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (k?.h !== undefined) { if (moved) save(); } else if (!moved && k !== null) { settle(); goTo(k); } else settle(); };
       el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     });
   }
   drag(tlc, x => { let b = null, bd = 7; for (const [i, X] of ed.ticks || []) if (Math.abs(X - x) <= bd) { bd = Math.abs(X - x); b = i; } return b; },
     x => { const W = tlc.getBoundingClientRect().width, pad = 10; scrub((x - pad) / (W - 2 * pad) * ed.P.dur, 6 / (W - 2 * pad) * ed.P.dur); });
-  drag(mapc, (x, y) => { let b = null, bd = 11; for (const [i, X, Y] of ed.pins || []) { const d = Math.hypot(X - x, Y - y); if (d <= bd) { bd = d; b = i; } } return b; },
-    (x, y) => { if (!ed.path || !ed.mapM) return; let best = null, bd = 1e9; for (const q of ed.path.line) { const [X, Y] = ed.mapM(q[0], q[2]), d = Math.hypot(X - x, Y - y); if (d < bd) { bd = d; best = q; } } if (best) scrub(moment(ed.P, best[4]), 0.25); });
+  drag(mapc, (x, y) => { for (const [w, X, Y] of ed.mh || []) if (Math.hypot(X - x, Y - y) <= 9) return { h: w }; let b = null, bd = 11; for (const [i, X, Y] of ed.pins || []) { const d = Math.hypot(X - x, Y - y); if (d <= bd) { bd = d; b = i; } } return b; },
+    (x, y, k) => { if (k?.h !== undefined) { const m = ed.map, S = mapc.getBoundingClientRect().width, h = handles(ed.P, ed.sel)[k.h]; if (h) bend(ed.sel, k.h, [(x / S - 0.5) * m.span + m.cx, h[1], (y / S - 0.5) * m.span + m.cz]); return; }
+      if (!ed.path || !ed.mapM) return; let best = null, bd = 1e9; for (const q of ed.path.line) { const [X, Y] = ed.mapM(q[0], q[2]), d = Math.hypot(X - x, Y - y); if (d < bd) { bd = d; best = q; } } if (best) scrub(moment(ed.P, best[4]), 0.25); });
+  mapc.addEventListener('dblclick', e => { if (!bendable()) return; const b = mapc.getBoundingClientRect(); if ((ed.mh || []).some(([, X, Y]) => Math.hypot(X - (e.clientX - b.left), Y - (e.clientY - b.top)) <= 9)) unbend(ed.sel); });
+  /* a handle dragged in the air keeps to the level it is at, and with Shift is raised or lowered */
+  function hold(e, which) {
+    const h = handles(ed.P, ed.sel)[which]; if (!h) return; const cam = o.camera, [ox, oz] = o.origin(), O = cam.position, v = cam.position.clone().set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2, 0.5).unproject(cam).sub(O).normalize(), H = [h[0] - ox, h[1], h[2] - oz];
+    if (e.shiftKey) { const f = [-Math.sin(me.yaw), 0, -Math.cos(me.yaw)], dn = v.x * f[0] + v.z * f[2]; if (Math.abs(dn) < 1e-4) return; const t = ((H[0] - O.x) * f[0] + (H[2] - O.z) * f[2]) / dn; bend(ed.sel, which, [h[0], O.y + v.y * t, h[2]]); }
+    else { if (Math.abs(v.y) < 1e-4) return; const t = (H[1] - O.y) / v.y; if (t <= 0 || t > 5000) return; bend(ed.sel, which, [O.x + v.x * t + ox, h[1], O.z + v.z * t + oz]); }
+  }
+  const nearHandle = (x, y) => { for (const [w, X, Y] of ed.hmarks || []) if (Math.hypot(X - x, Y - y) <= 9) return w; return null; };
   const nearest = (x, y) => { let b = null, bd = 22; for (const [i, X, Y] of ed.marks) { const d = Math.hypot(X - x, Y - y); if (d <= bd) { bd = d; b = i; } } return b; };
   // while a flight is edited the mouse is free: a drag on the land turns the view, and a click chooses the key frame under it
   let down = null;
-  addEventListener('mousedown', e => { if (ed && !play && !film && e.button === 0 && e.target === o.canvas) down = { x: e.clientX, y: e.clientY, moved: false }; }, true);
+  addEventListener('mousedown', e => { if (ed && !play && !film && e.button === 0 && e.target === o.canvas) down = { x: e.clientX, y: e.clientY, moved: false, h: bendable() ? nearHandle(e.clientX, e.clientY) : null }; }, true);
+  addEventListener('mouseup', () => { if (down?.h != null && down.moved && ed) save(); }, true);
+  addEventListener('dblclick', e => { if (bendable() && e.target === o.canvas && nearHandle(e.clientX, e.clientY) !== null) { e.stopImmediatePropagation(); unbend(ed.sel); } }, true);
   addEventListener('mousemove', e => {
     if (!ed || play || film) return;
-    if (down && e.buttons & 1) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) down.moved = true; if (down.moved) o.look?.(e.movementX, e.movementY); }
-    else if (e.target === o.canvas) o.canvas.style.cursor = nearest(e.clientX, e.clientY) !== null ? 'pointer' : '';
+    if (down && e.buttons & 1) { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) down.moved = true; if (down.moved) { if (down.h != null) hold(e, down.h); else o.look?.(e.movementX, e.movementY); } }
+    else if (e.target === o.canvas) o.canvas.style.cursor = bendable() && nearHandle(e.clientX, e.clientY) !== null ? 'move' : nearest(e.clientX, e.clientY) !== null ? 'pointer' : '';
   }, true);
   addEventListener('click', e => {
     if (!ed || play || film || e.target !== o.canvas) return; e.stopImmediatePropagation(); const d = down; down = null; if (d?.moved) return;
