@@ -103,7 +103,7 @@ export function createFlight(o) {
   const hud = document.createElement('div'); hud.id = 'flight'; hud.hidden = true; hud.setAttribute('role', 'status'); document.body.append(hud);
   const show = html => { hud.innerHTML = html; hud.hidden = false; }, hide = () => { hud.hidden = true; hud.className = ''; hud.textContent = ''; };
   const count = () => { const n = rec.keys.length; hud.querySelector('b').textContent = n === 1 ? '1 key frame' : `${n} key frames`; };
-  const busy = () => !!(rec || play || film || ed), changed = () => o.onChange?.(busy());
+  const busy = () => !!(rec || play || film || ed), changed = () => { o.onChange?.(busy()); if (!busy()) o.prepare?.(null); }, ready = f => o.prepare?.([...new Set(f.keys.map(k => k.season))]);   /* the leaves of every season in a flight, made before it begins */
   const mmss = t => { const d = Math.round(t); return `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`; };
 
   /* ---------- recording ---------- */
@@ -149,6 +149,7 @@ export function createFlight(o) {
   async function playFlight(f, pic, back) {
     if (rec || play || film || !f?.keys?.length || foreign(f, null, pic)) return; const P = plan(f.keys, f.speed); saved = o.place(); play = { P, t: 0, ready: false, sky: false, back }; changed();
     view.hidden = true; if (back) sync(); else { show('<button data-f="stay">Stay here</button><button data-f="stop">Stop</button>'); hud.className = 'play'; }
+    await ready(f); if (!play) return;
     if (back && ed.t != null) play.t = ed.t;
     else if (back && ed.sel > 0) { const k = ed.f.keys[ed.sel]; await o.arrive({ ...k, roll: k.roll || 0 }); play.t = moment(P, P.T[Math.min(ed.sel, P.T.length - 1)]); }
     else await o.arrive(first(P));
@@ -177,7 +178,7 @@ export function createFlight(o) {
     show(`<span>${kind === 'gif' ? 'Making the GIF' : 'Making the film'}</span><div class="bar"><i></i></div><b>0 %</b><button data-f="cancel">Cancel</button>`); const bar = hud.querySelector('.bar i'), pc = hud.querySelector('b');
     let w = null, blob = null;
     try {
-      o.fixRes(true); await o.arrive(first(P));
+      o.fixRes(true); await ready(f); await o.arrive(first(P));
       const src = o.canvas, big = kind === 'gif' ? 480 : 1920, k = Math.min(1, big / Math.max(src.width, src.height)), W = Math.max(2, Math.round(src.width * k / 2) * 2), H = Math.max(2, Math.round(src.height * k / 2) * 2);
       const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d', { willReadFrequently: kind === 'gif' }); g.imageSmoothingQuality = 'high';
       w = kind === 'gif' ? gifWriter(W, H, fps) : await mp4Writer(W, H, fps);

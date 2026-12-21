@@ -102,16 +102,23 @@ export class Sky {
     u.uBowDir.value.copy(sun).negate(); u.uBow.value = w.bow * day * (sun.y < 0.66 ? 1 : 0) * 0.16 * L.x;
     this.sunny = L; this.sun = sun; this.night = night;
   }
-  step(all) {                                             // draws a strip, and passes the picture on when it is whole
+  /* How far the conditions have run since the last frame, counted so that 1 is the most that two pictures blended into one
+     another may differ by: some three degrees of the sun, a hundred metres of the eye or the clouds, a little cover. */
+  change() {
+    const u = this.u, c = U.uCloud.value, now = [u.uSunTrue.value.x / 0.05, u.uSunTrue.value.y / 0.05, u.uSunTrue.value.z / 0.05, this.offEye.value.x * 163.84, this.offEye.value.y * 163.84, u.uCloudE.value / 100, c.x / 0.08, c.y / 0.15, c.z / 120, c.w / 200, u.uStorm.value / 0.15, U.uCirrus.value / 0.2], was = this.had || now;
+    this.had = now; return Math.max(Math.hypot(now[0] - was[0], now[1] - was[1], now[2] - was[2]), Math.hypot(now[3] - was[3], now[4] - was[4]), ...now.slice(5).map((v, i) => Math.abs(v - was[i + 5])));
+  }
+  step(all, quick) {                                      // draws a strip, or the whole picture, and passes the picture on when it is whole; when quick, as many strips as the change since the last frame calls for
     /* the clouds are drawn as seen from the eye itself: its place in the field, and its height over the level the clouds are counted from */
     const c = U.uCam.value; this.offEye.value.set(U.uCloudOff.value.x + c.x / 16384, U.uCloudOff.value.y + c.z / 16384); this.u.uCloudE.value = clamp(c.y - U.uCloudY.value, 0, U.uCloud.value.z * 0.8);
-    const r = this.r, N = this.N; const keep = all ? (this.warm ? 0.8 : 0) : 0.8; this.u.uKeep.value = this.cold ? 0 : keep; this.warm = all; this.u.uPanoOld2.value = this.done[this.cur].texture; if (all) this.row = 0; do {
-      if (!this.row) for (const a of this.held) { if (a.to.value.copy) a.to.value.copy(a.from.value); else a.to.value = a.from.value; if (a.k === 'uCloudOff') { this.at[2].copy(a.from.value); this.apart(this.u.uKeepBy.value, this.at[2], this.at[this.cur]); this.cold = this.far; this.u.uKeep.value = this.cold ? 0 : keep; } } const h = N / this.rows; this.work.scissorTest = true; this.work.scissor.set(0, this.row * h, N, h); this.pass.render(r, this.work); this.row++;
+    const r = this.r, N = this.N, ran = this.change(); this.pace = quick ? Math.max(ran, (this.pace || 0) * 0.9) : 0; const n = all ? this.rows : [1, 2, 3, 4, 6, 8].find(k => k >= this.pace * this.rows) || 8, keep = (all ? (this.warm ? 0.8 : 0) : 0.8 * (1 - clamp(this.pace * this.rows / n, 0, 1)));   /* the less two pictures are alike, the less is kept of the last */
+    this.warm = all; this.u.uPanoOld2.value = this.done[this.cur].texture; if (all) this.row = 0; let left = n; do {
+      if (!this.row) for (const a of this.held) { if (a.to.value.copy) a.to.value.copy(a.from.value); else a.to.value = a.from.value; if (a.k === 'uCloudOff') { this.at[2].copy(a.from.value); this.apart(this.u.uKeepBy.value, this.at[2], this.at[this.cur]); this.u.uKeep.value = this.far ? 0 : keep; } } const h = N / this.rows, rows = Math.min(left, this.rows - this.row); this.work.scissorTest = true; this.work.scissor.set(0, this.row * h, N, rows * h); this.pass.render(r, this.work); this.row += rows; left = 0;
       if (this.row === this.rows) { this.row = 0; this.u.uTurn.value = (this.u.uTurn.value + 1) % 64; this.cur ^= 1; this.at[this.cur].copy(this.at[2]); this.copy.render(r, this.done[this.cur]); U.uPano.value = this.done[this.cur].texture; U.uPanoOld.value = this.done[this.cur ^ 1].texture; this.u.uPanoOld2.value = this.done[this.cur].texture; }
     } while (all && this.row);
     // a sky drawn at once has nothing to blend from: the picture before it is taken to be the same, clouds and all, until the next is whole
     if (all) { U.uPanoOld.value = U.uPano.value; this.at[this.cur ^ 1].copy(this.at[this.cur]); }
-    const m = U.uPanoMix.value = (this.row + 1) / this.rows, a = this.at[this.cur ^ 1], b = this.at[this.cur], now = all ? b : this.now.copy(a).lerp(b, m); this.apart(this.u.uOldBy.value, now, all ? b : a); if (this.far) U.uPanoMix.value = 1; this.apart(this.u.uNewBy.value, now, b);
+    const m = U.uPanoMix.value = Math.min(1, (this.row + n) / this.rows), a = this.at[this.cur ^ 1], b = this.at[this.cur], now = all ? b : this.now.copy(a).lerp(b, m); this.apart(this.u.uOldBy.value, now, all ? b : a); if (this.far) U.uPanoMix.value = 1; this.apart(this.u.uNewBy.value, now, b);
   }
   /* a picture made more than 400 m away cannot be lined up with this one: it is dropped, and not blended in where it lay */
   apart(out, a, b) { const x = (a.x - b.x) * 16384, z = (a.y - b.y) * 16384, far = this.far = Math.abs(x) + Math.abs(z) > 400; return out.set(far ? 0 : x, far ? 0 : z, U.uCloud.value.z + 0.3 * U.uCloud.value.w - this.u.uCloudE.value); }

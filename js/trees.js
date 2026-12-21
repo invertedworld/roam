@@ -232,7 +232,7 @@ export class Trees {
     this.quad = new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2); this.qi = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1); this.last = new THREE.Vector3(1e9, 0, 0); this.solid = [];
   }
   capture(r) {
-    const W = 32 * 128, H = 22 * 128, mk = () => new THREE.WebGLRenderTarget(W, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 }); this.col = mk(); this.nor = mk(); const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(), mode = { value: 1 }, old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha(); U.uWind.value.z = 0; const cams = U.uCam.value.clone(); U.uCam.value.set(0, 0, 0);
+    const W = 32 * 128, H = 22 * 128, mk = () => new THREE.WebGLRenderTarget(W, H, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4, depthTexture: depth }), depth = new THREE.DepthTexture(W, H, THREE.UnsignedIntType); this.col = mk(); this.nor = mk(); const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(), mode = { value: 1 }, old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha(); U.uWind.value.z = 0; const cams = U.uCam.value.clone(); U.uCam.value.set(0, 0, 0);
     const mat = material({ vs: TVS, fs: TFS, side: THREE.DoubleSide, depth: false, uniforms: { uLeaf: this.leafTex, uLeaf2: this.leafTex, uMix: { value: 0 }, uFade: { value: new THREE.Vector4(-2, -1, 1e8, 1e9) }, uTall: { value: 1 }, uCrown: this.crown, uBare: { value: 0 }, uMode: mode, uFlip: { value: 0 }, uThick: { value: 0 } } }).main;
     for (const [t, m, c] of [[this.col, 1, new THREE.Color(0.3, 0.36, 0.16)], [this.nor, 2, new THREE.Color(0.5, 0.85, 0.5)]]) {
       mode.value = m; r.setRenderTarget(t); t.scissorTest = false; t.viewport.set(0, 0, W, H); t.texture.generateMipmaps = false; r.setRenderTarget(t); r.setClearColor(c, 0); r.clear();
@@ -240,7 +240,7 @@ export class Trees {
         for (let e = 0; e < 3; e++) for (let a = 0; a < 8; a++) { const az = a * Math.PI / 4, el = e * Math.PI / 6 + (e === 0 ? 0.06 : 0); cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(80); cam.position.y += M.mid; cam.lookAt(0, M.mid, 0); const x = ((k % 4) * 8 + a) * 128, y = (Math.floor(k / 4) * 3 + e) * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; r.setRenderTarget(t); r.render(sc, cam); }
         { cam.position.set(0, M.mid + 80, 0); cam.up.set(0, 0, -1); cam.lookAt(0, M.mid, 0); cam.up.set(0, 1, 0); const x = k * 128, y = 21 * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; if (k === SPECIES.length * 2 - 1) t.texture.generateMipmaps = true; r.setRenderTarget(t); r.render(sc, cam); }   /* and from straight above, in the last row, the top of the picture to the north */ sc.remove(me); });
       t.scissorTest = false;
-    } r.setClearColor(old, oa); U.uCam.value.copy(cams);
+    } r.setClearColor(old, oa); U.uCam.value.copy(cams); r.setRenderTarget(null); this.col.depthTexture = this.nor.depthTexture = null; depth.dispose();   /* the depth is wanted only while they are made */
   }
   /* The leaves of a season, and the pictures of the distant trees taken with them, are made when first wanted and kept:
      the leaves of every season, and the pictures of the two seasons last used. Between two seasons both are drawn, mixed. */
@@ -251,10 +251,12 @@ export class Trees {
   }
   blend(a, b, t, renderer) {
     if (t <= 0 || a === b) { b = a; t = 0; } else if (t >= 1) { a = b; t = 0; } const P = this.picsOf(a, renderer), Q = this.picsOf(b, renderer);
-    for (const k in this.pics) if (k !== a && k !== b) { this.pics[k].col.dispose(); this.pics[k].nor.dispose(); delete this.pics[k]; }
+    for (const k in this.pics) if (k !== a && k !== b && !this.hold?.has(k)) { this.pics[k].col.dispose(); this.pics[k].nor.dispose(); delete this.pics[k]; }
     this.leafTex.value = this.leavesOf(a); this.leaf2.value = this.leavesOf(b); this.mix.value = t; this.bare.value = (a === 'winter' ? 1 - t : 0) + (b === 'winter' ? t : 0); this.season = t < 0.5 ? a : b;
     this.impU.uCol.value = P.col.texture; this.impU.uNor.value = P.nor.texture; this.impU.uCol2.value = Q.col.texture; this.impU.uNor2.value = Q.nor.texture;
   }
+  /* The seasons a flight passes through are made before it begins, one to a frame, and held until it is over (prepare with no list). */
+  async prepare(list, renderer) { this.hold = list?.length ? new Set(list) : null; for (const k of this.hold || []) { if (this.pics?.[k]) continue; await new Promise(r => setTimeout(r, 0)); if (!this.hold?.has(k)) return; this.leavesOf(k); await new Promise(r => setTimeout(r, 0)); if (!this.hold?.has(k)) return; this.picsOf(k, renderer); } }
   setSeason(season, renderer) { this.blend(season, season, 0, renderer); }
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; for (const t of this.tiles.values()) if (t.u) this.place(t); this.last.set(1e9, 0, 0); }
   place(t) { t.u.uTile.value.set(t.x - this.ox, 0, t.z - this.oz); t.g.boundingSphere.center.set(t.x - this.ox + 128, t.y, t.z - this.oz + 128); }

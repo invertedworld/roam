@@ -168,7 +168,7 @@ export function ground(x0, z0, size) {
     const x = x0 + (i - 1) * c, z = z0 + (j - 1) * c; R.at(x, z, O); h[j * M + i] = O.h;
     if (i && j && i < M - 1 && j < M - 1) {
       const k = ((j - 1) * 65 + i - 1) * 8; lo = Math.min(lo, O.h); hi = Math.max(hi, O.h);
-      m[k] = b(O.wood); m[k + 1] = b(O.moor); m[k + 2] = b(O.rock); m[k + 3] = b(O.wet); m[k + 4] = b(O.path); m[k + 5] = b(O.gravel); m[k + 6] = b(O.bare); m[k + 7] = b(O.rough);
+      m[k] = b(O.wood); m[k + 1] = b(O.moor); m[k + 2] = b(O.rock); m[k + 3] = b(O.wet); m[k + 4] = b(O.path); m[k + 5] = b(O.gravel); m[k + 6] = b(O.bare); m[k + 7] = b(O.rough); if (c >= 1 && O.q < 0 && O.area >= STREAM_A && O.fall < 0.3) m[k + 5] = m[k + 6] = 255;   /* gravel and bare earth together mark the bed of a stream or a lake, which far off is drawn as water */
       if (grass) {
         const g = k / 2; grass[g] = O.h; let d = (1 - smooth(0.15, 0.5, O.path)) * (1 - smooth(0.1, 0.4, O.rock)) * (1 - smooth(0.25, 0.6, O.bare)) * (1 - smooth(0.1, 0.35, O.gravel)) * smooth(-0.05, 0.25, O.q);
         grass[g + 1] = d * (1 - 0.72 * O.wood) * lerp(1, 0.75, O.moor); grass[g + 2] = clamp(O.moor + 0.45 * O.rough, 0, 1); grass[g + 3] = clamp(0.55 * O.wet + 0.45 * (1 - O.rel / 160) - 0.2 * O.wood, 0, 1);

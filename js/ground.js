@@ -38,7 +38,7 @@ void leaf(inout vec3 c,inout vec2 b,vec2 q,float old,float k){ vec4 s=stones(q);
 void main(){
   vec2 p=vW.xz; float D=distance(vW,uCam); vec3 N=normalize(vN), V=normalize(uCam-vW); float near=1.-smoothstep(25.,70.,D), mid=1.-smoothstep(150.,500.,D);
   vec4 n1=loose(p,128.), n2=loose(mat2(.6,.8,-.8,.6)*p,16.3), n3=texture2D(uNoise,p/2.+.7); float fine=mix(.5,n3.b,near), e2=(n2.r-.5);
-  float wood=clamp(vA.x+(n2.g-.5)*.5*step(.02,vA.x),0.,1.), moor=vA.y, rock=vA.z, wet=vA.w, path=vB.x, grav=vB.y, bare=vB.z, rough=vB.w;
+  float wood=clamp(vA.x+(n2.g-.5)*.5*step(.02,vA.x),0.,1.), moor=vA.y, rock=vA.z, wet=vA.w, path=vB.x, grav=vB.y, stream=smoothstep(.3,.7,min(vB.y,vB.z)), bare=vB.z*(1.-stream), rough=vB.w;
   float lush=clamp(.62-.4*rough+.35*wet+(n1.r-.5)*.3,0.,1.); vec3 c=grassCol(p,lush,clamp(moor,0.,1.),wood*.6); float gloss=.08, ao=1.; vec3 bump=vec3(0);
   c*=mix(1.,.72+.56*fine,near); c*=.86+.28*n2.r;
   // bracken and heather as they colour a hillside
@@ -79,6 +79,8 @@ void main(){
   if(uSnow.x>.01){ float s=snowOn(vW,vN.y*1.1-.12)*(1.-wood*.45*(1.-canopy)); s*=1.-smoothstep(.0,.5,pud)*.7; c=mix(c,SNOW*(.88+.12*fine+.08*(n2.r-.5)),s); N=normalize(mix(N,normalize(vN+vec3(n3.r-.5,0.,n3.g-.5)*.08),s)); gloss=mix(gloss,.25,s); pud*=1.-s; }
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(reflect(-V,N),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
+  /* far off the ground is too coarse to hold a stream's channel, and hides the water in it: there the bed itself is drawn as water */
+  float far=stream*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(vec3((n2.r-.5)*.12,1.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
   gl_FragColor=vec4(air(o,vW),0.);   // a nought kept with the colour marks the ground itself, for the shade in corners
 }
 #endif`;
