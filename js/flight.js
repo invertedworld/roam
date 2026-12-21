@@ -399,7 +399,7 @@ export function createFlight(o) {
       if (c === 'Space') { halt(e); if (!e.repeat) preview(); }
       else if (c === 'Enter' || c === 'NumpadEnter') { halt(e); if (!e.repeat) replace(); }
       else if (c === 'Delete' || c === 'Backspace') { halt(e); if (!e.repeat) remove(); }
-      else if (c === 'KeyI') { halt(e); if (!e.repeat) insert(e.shiftKey); }
+      else if (c === 'KeyI' || c === 'Insert') { halt(e); if (!e.repeat) insert(e.shiftKey); }
       else if (c === 'PageUp') { halt(e); next(); }
       else if (c === 'PageDown') { halt(e); prev(); }
       else if (c === 'Escape') { halt(e); quit(); }
