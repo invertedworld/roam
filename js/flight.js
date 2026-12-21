@@ -134,7 +134,8 @@ export function createFlight(o) {
     Object.assign(me, { x, z, y: Y - me.eye, yaw: curve(P, k => k.yaw, u), pitch: curve(P, k => k.pitch, u), roll: curve(P, k => k.roll, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
     o.setHour(((lerp(a.hour, b.hour, s) % 24) + 24) % 24);
     const w = o.weather, A = a.weather, B = b.weather; for (const k of new Set([...Object.keys(A.now), ...Object.keys(B.now)])) { const u = A.now[k] ?? B.now[k], v = B.now[k] ?? A.now[k]; if (typeof u === 'number' && typeof v === 'number') w.now[k] = lerp(u, v, s); }
-    for (const k of GROUND) w[k] = lerp(A[k] ?? 0, B[k] ?? 0, s); w.dir = A.dir + wrap(B.dir - A.dir, Math.PI * 2) * s; const near = s < 0.5 ? A : B; w.manual = near.manual; w.kind = near.kind; w.end = 1e9;
+    for (const k of GROUND) w[k] = lerp(A[k] ?? 0, B[k] ?? 0, s); w.lie = null;   /* the snow of the flight itself, whatever is set in the menu; the setting comes back with the place one came from */
+    w.dir = A.dir + wrap(B.dir - A.dir, Math.PI * 2) * s; const near = s < 0.5 ? A : B; w.manual = near.manual; w.kind = near.kind; w.end = 1e9;
     o.mixSeason(a.season, b.season, a.season === b.season ? 0 : s);
     return { i, s, moving: a.hour !== b.hour || a.season !== b.season || JSON.stringify(A.now) !== JSON.stringify(B.now) };
   }

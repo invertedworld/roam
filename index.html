@@ -16,7 +16,7 @@ h1,h2{font-family:'Hoefler Text','Iowan Old Style',Palatino,'Book Antiqua',Georg
 @font-face{font-family:Marcellus;src:url(assets/fonts/marcellus.woff2) format('woff2');font-display:swap}
 #load{position:fixed;inset:0;z-index:5;--plaster:#f5e9d7;--font-display:Marcellus,'Trajan Pro',Georgia,serif;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(14,36,16,.34) 100%),#3a6b2e;transition:opacity 1.4s}
 #load div{position:absolute;left:50%;bottom:40%;transform:translateX(-50%);z-index:20;display:flex;flex-direction:column;align-items:center;gap:10px; padding:16px 22px;border-radius:10px;background:rgba(20,24,30,0.72);font-family:var(--font-display);font-size:1.1rem;color:var(--plaster)}
-#tele{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .18s;background:radial-gradient(circle closest-side at 50% 48%,transparent 0,transparent 86%,rgba(4,8,14,.55) 91%,#04080e 94%)}#tele.on{opacity:1}#tele span{position:absolute;left:50%;bottom:max(10px,1.6vh);transform:translateX(-50%);font-size:.82rem;letter-spacing:.14em;color:rgba(245,233,215,.7);font-variant-numeric:lining-nums tabular-nums}
+#tele{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .18s;background:radial-gradient(circle closest-side at 50% 48%,transparent 0,transparent 86%,rgba(4,8,14,.55) 91%,#04080e 94%)}#tele.on{opacity:1}#tele span{position:absolute;left:50%;bottom:max(10px,1.6vh);transform:translateX(-50%);font-size:.82rem;letter-spacing:.14em;color:rgba(245,233,215,.7);font-variant-numeric:lining-nums tabular-nums}#tele button{display:none;position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));min-height:44px;padding:4px 16px;background:var(--panel)}#teleDown{left:calc(14px + env(safe-area-inset-left))}#teleGo{right:calc(14px + env(safe-area-inset-right))}#tele.on button{pointer-events:auto}#tele:not(.on) button{visibility:hidden}@media(pointer:coarse){#tele button{display:block}#tele span{bottom:calc(28px + env(safe-area-inset-bottom))}}@media(pointer:coarse) and (max-height:500px){#tele span{left:calc(120px + env(safe-area-inset-left));transform:none}}
 #trip{position:fixed;inset:0;z-index:6;background:rgba(10,14,9,.55);--plaster:#f5e9d7;--font-display:Marcellus,'Trajan Pro',Georgia,serif}#trip[hidden]{display:none}#trip div{position:absolute;left:50%;bottom:40%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 22px;border-radius:10px;background:rgba(20,24,30,0.72);font-family:var(--font-display);font-size:1.1rem;color:var(--plaster)}#trip b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#trip i{display:block;height:100%;width:0;background:var(--plaster)}
 #load b{display:block;width:260px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--plaster)}
 #note{position:fixed;left:50%;bottom:9%;transform:translateX(-50%);padding:7px 16px;background:var(--panel);border-radius:3px;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap}
@@ -48,7 +48,7 @@ try { const g = JSON.parse(sessionStorage.getItem('albion.goThere') || 'null'); 
 <div class="tab" role="tabpanel" id="p-exp" aria-labelledby="t-exp">
 <section>
 <h2>Moving about</h2>
-<div class="btns"><button id="free">Free roam</button><button id="walk">Follow the paths</button><button id="fly">Fly</button></div>
+<div class="btns"><button id="free">Free roam</button><button id="walk">Follow the paths</button><button id="fly">Fly</button><button id="scope">Telescope</button></div>
 <h2>Photographs</h2>
 <div class="btns"><button id="camera">Camera</button><button id="gallery">Gallery and Art Studio</button><button id="record">Record a flight</button></div>
 </section>
@@ -123,7 +123,7 @@ try { const g = JSON.parse(sessionStorage.getItem('albion.goThere') || 'null'); 
 </div>
 <aside id="gpu" hidden role="dialog" aria-labelledby="gpuH"><h2 id="gpuH"></h2><p data-g="text"></p><p class="chip" data-g="chip"></p><div class="foot"><button data-g="ok">Continue</button></div></aside>
 <aside id="share" hidden role="dialog" aria-label="Share this scene"><h2>Share this scene</h2><canvas data-s="qr" width="1" height="1" aria-label="QR code"></canvas><p data-s="url"></p><div class="foot"><button data-s="copyqr">Copy QR code</button><button data-s="copy">Copy link</button><button data-s="close">Close</button></div></aside>
-<div id="tele"><span id="teleMag"></span></div>
+<div id="tele"><span id="teleMag"></span><button id="teleDown">Lower</button><button id="teleGo">Go there</button></div>
 <div id="trip" hidden><div><span>Travelling</span><b><i></i></b></div></div>
 <div id="load"><div><span id="loadText">Building the world: 0%</span><b><i id="bar"></i></b></div></div>
 <script type="module">import { arrive } from './js/travel.js'; arrive();</script>
