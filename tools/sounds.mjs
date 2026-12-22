@@ -1,9 +1,10 @@
 /* Makes the sounds with ElevenLabs's sound generator and prepares them for the page.
      node tools/sounds.mjs                 makes whatever is missing
      node tools/sounds.mjs robin-2 rain    makes those again
+   Only what is made is levelled and entered in sounds.json; the rest of the page's sounds are left as they are.
    The key is read from ELEVENLABS_API_KEY, or from the login keychain under the service elevenlabs-api.
    The originals are kept in sounds/raw (not used by the page); the levelled files and sounds.json are written to sounds. */
-import { execFileSync } from 'node:child_process'; import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process'; import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 const root = new URL('../sounds/', import.meta.url).pathname, raw = root + 'raw/'; mkdirSync(raw, { recursive: true });
 const FR = ', close clear field recording of a wild bird, natural, quiet background, no music, no people, no other birds', A = ', natural field recording, steady and even, no birds, no voices, no music, no traffic';
 // name: [kind, seconds, takes, prompt]
@@ -12,12 +13,12 @@ const LIST = {
   leaves: ['loop', 24, 1, 'Breeze rustling the leaves of large oak and beech trees in a summer wood' + A], rain: ['loop', 24, 1, 'Light steady rain falling on grass and leaves in open country' + A], downpour: ['loop', 24, 1, 'Heavy rain pouring down on grass, leaves and earth in open country' + A + ', no thunder'],
   brook: ['loop', 24, 1, 'Small clear stream trickling and babbling over stones, close' + A], river: ['loop', 24, 1, 'Wide shallow river flowing steadily, smooth continuous rushing water' + A], spate: ['loop', 24, 1, 'Powerful river in flood after heavy rain, deep continuous roar of water' + A],
   meadow: ['loop', 24, 1, 'Summer meadow in warm sun, soft grasshoppers chirring in long grass and a few passing bees, quiet, natural field recording, no birds, no voices, no music'],
-  blackbird: ['call', 6, 3, 'One male common blackbird (Turdus merula) singing, rich mellow fluting phrases each ending in a thin chatter' + FR], robin: ['call', 5, 3, 'One European robin (Erithacus rubecula) singing, thin silvery liquid warbling phrase' + FR],
-  wren: ['call', 5, 2, 'One Eurasian wren (Troglodytes troglodytes) singing, loud fast shrill song with a rattling trill' + FR], chiffchaff: ['call', 5, 2, 'One common chiffchaff (Phylloscopus collybita) singing, steady alternating two-note chiff chaff chiff chaff' + FR],
-  greattit: ['call', 4, 2, 'One great tit (Parus major) singing, repeated bright two-note teacher teacher teacher' + FR], cuckoo: ['call', 6, 1, 'One common cuckoo (Cuculus canorus) calling cuck-oo, cuck-oo, cuck-oo, slow and regular, hollow mellow two-note call' + FR],
-  woodpigeon: ['call', 6, 2, 'One common wood pigeon (Columba palumbus) cooing, soft husky five-note coo COO coo coo-coo, repeated' + FR], lark: ['call', 14, 3, 'One Eurasian skylark (Alauda arvensis) singing in flight high overhead, continuous rapid trilling and warbling' + FR],
+  blackbird: ['call', 6, 10, 'One male common blackbird (Turdus merula) singing, rich mellow fluting phrases each ending in a thin chatter' + FR], robin: ['call', 5, 8, 'One European robin (Erithacus rubecula) singing, thin silvery liquid warbling phrase' + FR],
+  wren: ['call', 5, 6, 'One Eurasian wren (Troglodytes troglodytes) singing, loud fast shrill song with a rattling trill' + FR], chiffchaff: ['call', 5, 5, 'One common chiffchaff (Phylloscopus collybita) singing, steady alternating two-note chiff chaff chiff chaff' + FR],
+  greattit: ['call', 4, 6, 'One great tit (Parus major) singing, repeated bright two-note teacher teacher teacher' + FR], cuckoo: ['call', 6, 1, 'One common cuckoo (Cuculus canorus) calling cuck-oo, cuck-oo, cuck-oo, slow and regular, hollow mellow two-note call' + FR],
+  woodpigeon: ['call', 6, 4, 'One common wood pigeon (Columba palumbus) cooing, soft husky five-note coo COO coo coo-coo, repeated' + FR], lark: ['call', 14, 5, 'One Eurasian skylark (Alauda arvensis) singing in flight high overhead, continuous rapid trilling and warbling' + FR],
   soar: ['call', 3, 2, 'One common buzzard (Buteo buteo) calling in flight, plaintive descending mewing pee-yow' + FR],
-  curlew: ['call', 7, 2, 'One Eurasian curlew (Numenius arquata) on a moor, rising cur-lee calls running into a long bubbling trill' + FR], lapwing: ['call', 3, 2, 'One northern lapwing (Vanellus vanellus) display call, wheezy rising pee-wit' + FR],
+  curlew: ['call', 7, 3, 'One Eurasian curlew (Numenius arquata) on a moor, rising cur-lee calls running into a long bubbling trill' + FR], lapwing: ['call', 3, 2, 'One northern lapwing (Vanellus vanellus) display call, wheezy rising pee-wit' + FR],
   ducks: ['call', 3, 2, 'One female mallard duck quacking a short descending series of quacks on a river' + FR], owl: ['call', 7, 2, 'One male tawny owl (Strix aluco) hooting at night, long hoo, a pause, then a wavering hooo' + FR],
   cascade: ['loop', 20, 1, 'Small mountain waterfall about two metres high splashing into a rock pool, close, bright splashing and gurgling' + A], waterfall: ['loop', 20, 1, 'Powerful waterfall plunging over a rock face into a deep pool, full heavy roar with fine hissing spray' + A],
   lapping: ['loop', 20, 1, 'Small gentle waves lapping on the stony shore of a quiet lake, slow irregular soft slaps and trickles' + A], bee: ['loop', 10, 1, 'One bumblebee buzzing from flower to flower, very close, soft low buzz rising and falling, quiet background, no birds, no music'],
@@ -30,21 +31,33 @@ const LIST = {
   'step-earth': ['steps', 10, 1, 'One person walking slowly along a soft earth footpath across a field, soft-soled shoes on packed soil with a little loose grit, each muffled soft thud clearly separate, quiet and low, no hard surface, no stone, no tapping heels, close recording, no voices, no music'], 'step-gravel': ['steps', 10, 1, 'One person walking slowly on loose river gravel and pebbles in boots, each footstep clearly separate, close recording, no voices, no music'],
   'step-mud': ['steps', 10, 1, 'One person walking slowly in wet mud and soaked grass in boots, each squelching footstep clearly separate, close recording, no voices, no music'], 'step-water': ['steps', 10, 1, 'One person wading slowly through a shallow stream, each splashing step clearly separate, close recording, no voices, no music'],
 };
+// how the later takes of a song differ from the first, so that they are not the same phrase again
+const VARY = {
+  blackbird: ['', '', '', ', a slow low opening phrase of three fluted notes', ', two short phrases with a long pause between them', ', a rising phrase that ends in a high squeaky twitter', ', a lazy descending phrase, relaxed evening song', ', a quick bright phrase with a yodelling turn in the middle', ', a phrase of repeated double notes, then a soft warble', ', distant and echoing at dusk in a wood, one long mellow phrase'],
+  robin: ['', '', '', ', very high thin silvery opening above four kilohertz, then a tumbling run of tiny notes', ', slow wistful autumn song with drawn-out notes', ', short phrase of rapid trickling notes', ', two phrases, the second lower than the first', ', high thin glassy notes, a sparkling trickle, no low notes'],
+  wren: ['', '', ', short song with one long rattling trill in the middle', ', two trills at different pitches', ', very fast song that ends abruptly', ', a little further off among undergrowth'],
+  greattit: ['', '', ', slower and lower two-note see-saw', ', quick high tea-cher tea-cher', ', three-note variant tea-tea-cher', ', a few scolding churrs then two-note song'],
+  chiffchaff: ['', '', ', slow uneven rhythm', ', faster and further off in tall trees', ', with soft trrt notes between the phrases'],
+  woodpigeon: ['', '', ', deep and close, two rounds', ', far off across a wood'], lark: ['', '', '', ', with many repeated short trills', ', high and distant, with mimicry and buzzing trills'],
+  curlew: ['', '', ', only a few slow cur-lee calls, lonely and far off']
+};
 let key = process.env.ELEVENLABS_API_KEY; const again = new Set(process.argv.slice(2)); let spent = 0;
-async function make(name, [kind, secs, , text]) {
+async function make(name, [kind, secs, , words]) {
+  const text = words + (VARY[name.replace(/-\d+$/, '')]?.[+(name.match(/-(\d+)$/)?.[1] || 1) - 1] || '');
   key ||= execFileSync('security', ['find-generic-password', '-s', 'elevenlabs-api', '-w']).toString().trim();
   for (let k = 0; ; k++) { const r = await fetch('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_192', { method: 'POST', headers: { 'xi-api-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ text, duration_seconds: secs, prompt_influence: kind === 'loop' ? 0.5 : 0.65, loop: kind === 'loop', model_id: 'eleven_text_to_sound_v2' }) });
     if (r.ok) { spent += +r.headers.get('character-cost') || 0; writeFileSync(raw + name + '.mp3', Buffer.from(await r.arrayBuffer())); console.log('made', name); return; } if (k > 4 || ![429, 500, 502, 503].includes(r.status)) throw new Error(name + ' ' + r.status + ' ' + (await r.text()).slice(0, 300)); await new Promise(q => setTimeout(q, 2000 * (k + 1))); }
 }
-const jobs = []; for (const [n, d] of Object.entries(LIST)) for (let i = 1; i <= d[2]; i++) { const name = d[2] > 1 ? `${n}-${i}` : n; jobs.push([name, n, d]); }
-const todo = jobs.filter(([name, n]) => again.has(name) || again.has(n) || !existsSync(raw + name + '.mp3')); await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = todo.shift());) await make(j[0], j[2]); }));
+const jobs = []; for (const [n, d] of Object.entries(LIST)) for (let i = 1; i <= d[2]; i++) { const name = d[0] === 'call' || d[2] > 1 ? `${n}-${i}` : n; jobs.push([name, n, d]); }
+const todo = jobs.filter(([name, n]) => again.has(name) || again.has(n) || !existsSync(raw + name + '.mp3')), fresh = new Set(todo.map(j => j[0])); await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = todo.shift());) await make(j[0], j[2]); }));
 // levelling: loops to one loudness, calls and steps trimmed of silence and brought to one peak
-const SR = 44100, man = {}; for (const [name, n, [kind]] of jobs) {
+const SR = 44100, man = existsSync(root + 'sounds.json') ? JSON.parse(readFileSync(root + 'sounds.json')) : {}; for (const [name, n, [kind]] of jobs) {
+  if (!fresh.has(name)) continue;
   const b = execFileSync('ffmpeg', ['-v', 'error', '-i', raw + name + '.mp3', '-af', kind === 'loop' ? 'highpass=f=30' : n === 'thunder' || n === 'rumble' ? 'highpass=f=22' : kind === 'call' ? 'highpass=f=180' : 'highpass=f=50', '-f', 'f32le', '-ac', '2', '-ar', SR, '-'], { maxBuffer: 1 << 28 }), x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), N = x.length / 2, H = 441, M = Math.floor(N / H), e = new Float32Array(M); let peak = 0, sq = 0;
   for (let i = 0; i < M; i++) { let s = 0; for (let q = i * H * 2; q < (i + 1) * H * 2; q++) { s += x[q] * x[q]; peak = Math.max(peak, Math.abs(x[q])); } e[i] = Math.sqrt(s / H / 2); sq += s; } const top = Math.max(...e), rms = Math.sqrt(sq / x.length); let a = 0, z = M, g = kind === 'loop' ? Math.min(0.1 / rms, 0.95 / peak) : 0.8 / peak; const o = { kind };
   if (kind === 'call') { while (a < M && e[a] < top * 0.03) a++; while (z > a && e[z - 1] < top * 0.012) z--; a = Math.max(0, a - 3); z = Math.min(M, z + 8); }
   if (kind === 'steps') { const on = []; const s = e.map((_, i) => { let m = 0; for (let k = -4; k <= 4; k++) m += e[i + k] || 0; return m / 9; }), mx = Math.max(...s); for (let i = 5; i < M - 40; i++) { let best = true; for (let k = -22; k <= 22; k++) if ((s[i + k] || 0) > s[i]) best = false; if (best && s[i] > mx * 0.22) { let q = i; while (q > i - 18 && q > 0 && s[q] > s[i] * 0.22) q--; on.push(+(q / 100).toFixed(2)); } } o.at = on.filter((v, i) => !i || v - on[i - 1] > 0.3); }
   const y = new Float32Array(x.subarray(a * H * 2, z * H * 2)); const L = y.length / 2, fade = kind === 'loop' ? 0 : 700; for (let i = 0; i < L; i++) { const f = fade ? Math.min(1, i / 200, (L - i) / (fade * 4)) : 1; y[i * 2] *= g * f; y[i * 2 + 1] *= g * f; }
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ac', '2', '-ar', SR, '-i', '-', '-c:a', 'libmp3lame', '-b:a', kind === 'loop' ? '128k' : '112k', root + name + '.mp3'], { input: Buffer.from(y.buffer) }); o.s = +(L / SR).toFixed(2); (man[n] ||= { kind, files: [] }).files.push({ f: name, s: o.s, ...(o.at ? { at: o.at } : {}) });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ac', '2', '-ar', SR, '-i', '-', '-c:a', 'libmp3lame', '-b:a', kind === 'loop' ? '128k' : '112k', root + name + '.mp3'], { input: Buffer.from(y.buffer) }); o.s = +(L / SR).toFixed(2); const list = (man[n] ||= { kind, files: [] }).files, was = list.findIndex(f => f.f === name), put = { f: name, s: o.s, ...(o.at ? { at: o.at } : {}) }; if (was < 0) list.push(put); else list[was] = put;
 }
 writeFileSync(root + 'sounds.json', JSON.stringify(man, null, 1)); console.log('credits spent', spent); for (const n in man) console.log(n.padEnd(12), man[n].files.map(f => f.s + (f.at ? ' steps ' + f.at.join(' ') : '')).join(' | '));

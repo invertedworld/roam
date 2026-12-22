@@ -7,7 +7,7 @@ const FS = LIGHT + /* glsl */`
 varying vec2 vUv; uniform sampler2D uDepth; uniform vec2 uNF; uniform vec3 uLens; uniform mat3 uTurnV; uniform vec3 uSunAt;   /* the sun's place in the picture, and how far it counts */
 uniform sampler2D uOpen,uBeam;   /* how much of the sky round the sun is open, and the beams, both eased over time */
 #define ONE(NEW,OLD,I,K) (K>.999?texture(NEW,(uShM[I]*q).xyz):mix(texture(OLD,(uShM[I+3]*q).xyz),texture(NEW,(uShM[I]*q).xyz),K))
-float lit(vec3 w,float d){ vec4 q=vec4(w,1.); return d<24.?ONE(uSh0,uSg0,0,uShK.x):d<112.?ONE(uSh1,uSg1,1,uShK.y):ONE(uSh2,uSg2,2,uShK.z); }
+float lit(vec3 w,float d){ vec4 q=vec4(w,1.); return hillLit(w)*(d<24.?ONE(uSh0,uSg0,0,uShK.x):d<112.?ONE(uSh1,uSg1,1,uShK.y):ONE(uSh2,uSg2,2,uShK.z)); }
 float under(vec3 w){ vec2 p=w.xz+uSun.xz/max(uSun.y,.12)*max(uCloud.z+uCloud.w*.25-w.y,0.); return 1.-.93*cloudCov(p); }
 void main(){
   float z=textureLod(uDepth,vUv,0.).x; z=uNF.x*uNF.y/(uNF.y-z*(uNF.y-uNF.x)); vec3 v=vec3((vUv*2.-1.-vec2(0.,uLens.z))*uLens.xy,-1.); float D=length(v)*z; v=normalize(uTurnV*v);
@@ -16,7 +16,7 @@ void main(){
   float L=min(D,170.), on=0., all=0., past=0.; for(int i=0;i<22;i++){ float k=(float(i)+n)/22.; k=k*k*.8+k*.2; float t=k*L, st=t-past; past=t; float a=exp(-t*.009)*st; on+=a*lit(uCam+v*t,t); all+=a; }
   float part=1.-on/max(all,1e-3), open_=smoothstep(0.,.15,uCloud.x), here=mix(1.,under(uCam+v*min(L,40.)),open_), near=(1.-exp(-haze*on*2.4))*here*mix(.1,1.,smoothstep(.04,.45,part));
   // under broken cloud
-  float far=0.; if(uCloud.x>.04&&uCloud.x<.97&&D>200.){ float T=min(D,6500.); if(v.y>.01) T=min(T,uCloud.z/v.y); float s=0., s2=0.; for(int i=0;i<9;i++){ float k=(float(i)+n)/9., e=under(uCam+v*T*k); s+=e; s2+=e*e; } s/=9.; far=s*(1.-exp(-T*(.00016+uHaze*2.)))*smoothstep(.02,.3,1.-s); }
+  float far=0.; if(uCloud.x>.04&&uCloud.x<.97&&D>200.){ float T=min(D,6500.); if(v.y>.01) T=min(T,uCloud.z/v.y); float s=0., s2=0.; for(int i=0;i<9;i++){ float k=(float(i)+n)/9., e=under(uCam+v*T*k), h=hillLit(uCam+v*T*k); s+=e; s2+=e*h; } s/=9.; far=s2/9.*(1.-exp(-T*(.00016+uHaze*2.)))*smoothstep(.02,.3,1.-s); }
   // beams that fan out from the gaps round the sun; in front of the land only as far as the air before it is in sunlight,
   // so that a hill or a wood in its own shadow does not glow with the beams of the sky behind it
   float beam=0.; if(uSunAt.z>.001&&mu>.3) beam=texture2D(uBeam,vUv).r*mix(1.,.15,smoothstep(.5,1.,texture2D(uOpen,vec2(.5)).r))*uSunAt.z*here*(z>uNF.y*.9?.25:smoothstep(.01,.12,1.-part))*pow(max(mu,0.),5.);

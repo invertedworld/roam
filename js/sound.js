@@ -20,7 +20,7 @@ export class Sound {
     const s = c.createBufferSource(), v = c.createGain(), p = c.createStereoPanner(); s.buffer = o; s.loop = true; v.gain.value = 0; s.connect(v); v.connect(p); p.connect(this.out); s.start(0, R() * L / c.sampleRate); (this.loops ||= {})[n] = { v: v.gain, p: p.pan };
   }
   of(n) { return SEASON[this.season]?.[n] ?? 1; }
-  pick(n) { const a = this.bank[n]; if (!a) return null; let i = R() * a.length | 0; if (a.length > 1 && a[i] === this.last?.[n]) i = (i + 1) % a.length; (this.last ||= {})[n] = a[i]; return a[i]; }
+  pick(n) { const a = this.bank[n]; if (!a) return null; const heard = (this.last ||= {})[n] ||= [], left = a.filter(q => !heard.includes(q)), one = left[R() * left.length | 0] || a[0]; heard.push(one); while (heard.length > (a.length * 0.6 | 0)) heard.shift(); return one; }   /* none is heard again until more than half of the others have been */
   start() {
     // a pause holds every sound where it is
     if (this.c) { if (!this.frozen) this.c.resume(); return; } const c = this.c = new AudioContext(), g = (v, to) => { const n = c.createGain(); n.gain.value = v; n.connect(to); return n; }; this.out = g(this.on ? this.vol : 0, c.destination);

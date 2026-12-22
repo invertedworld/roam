@@ -21,7 +21,7 @@ export const U = {
   uWind: { value: new THREE.Vector4(1, 0, 0.3, 0) }, uHaze: { value: 4e-5 }, uMist: { value: V2(0, 30) }, uMistBase: { value: v3(0, 0, 0) },
   uWet: { value: 0 }, uPuddle: { value: 0 }, uRain: { value: 0 }, uErode: { value: 0 }, uFlood: { value: 0 }, uSilt: { value: 0 }, uRunoff: { value: 0 }, uFlash: { value: 0 },
   uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCloudSh: { value: null }, uCloudShO: { value: v3(0, 0, 0) }, uCloudShD: { value: V2() }, uCloudY: { value: 0 }, uCirrus: { value: 0.3 },
-  uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
+  uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShHill: { value: null }, uHillM: { value: new THREE.Matrix4() }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },
   uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) }, uDamp: { value: new THREE.Vector4() },   // spring, autumn, winter; snow lying, ice, frost, snow falling; dew, low mist
 };
@@ -72,12 +72,17 @@ float tap(sampler2DShadow s,vec3 p,float r){ float a=0.; for(int i=0;i<5;i++){ v
 PAIR(at0,uSh0,uSg0,0,uShK.x,uShT.x,1.25)
 PAIR(at1,uSh1,uSg1,1,uShK.y,uShT.y,.9)
 PAIR(at2,uSh2,uSg2,2,uShK.z,uShT.z,.9)
+/* the shade of the hills, from a map of the land alone, nine kilometres across: whatever stands more than some eighty metres
+   nearer the sun. The maps above hold what is close by, and a hill beyond them would let the low sun through. */
+uniform highp sampler2DShadow uShHill; uniform mat4 uHillM;
+float hillShade(vec3 w){ if(uSun.y>.6) return 1.; vec3 q=(uHillM*vec4(w+vec3(0.,3.,0.)+uSun*80.,1.)).xyz; float e=max(abs(q.x-.5),abs(q.y-.5)); if(e>.495||q.z<0.||q.z>1.) return 1.; const float r=1.1/1024.; float s=(texture(uShHill,vec3(q.xy+vec2(r,r*.4),q.z))+texture(uShHill,vec3(q.xy+vec2(-r*.4,r),q.z))+texture(uShHill,vec3(q.xy+vec2(-r,-r*.4),q.z))+texture(uShHill,vec3(q.xy+vec2(r*.4,-r),q.z)))*.25; return mix(s,1.,smoothstep(.44,.495,e)); }
+float hillLit(vec3 w){ if(uSun.y>.6) return 1.; vec3 q=(uHillM*vec4(w+vec3(0.,3.,0.)+uSun*80.,1.)).xyz; float e=max(abs(q.x-.5),abs(q.y-.5)); return e>.495||q.z<0.||q.z>1.?1.:mix(texture(uShHill,q),1.,smoothstep(.44,.495,e)); }   // the same, read once, for the air
 float shadowAt(vec3 w,vec3 n){
   float d=distance(w,uCam), s=1.; vec3 b=n+uSun;
   if(d<25.){ s=at0(w,b); if(d>19.) s=mix(s,at1(w,b),(d-19.)/6.); }
   else if(d<120.){ s=at1(w,b); if(d>95.) s=mix(s,at2(w,b),(d-95.)/25.); }
   else if(d<700.) s=mix(at2(w,b),1.,smoothstep(580.,700.,d));
-  return s;
+  return s>0.?s*hillShade(w):0.;
 }
 // how much of the sky is seen from a point: a map made looking straight down, softened over two or three metres
 uniform highp sampler2DShadow uShSky; uniform mat4 uSkyM;
@@ -85,9 +90,14 @@ vec3 skyLight(vec3 w){ float d=distance(w,uCam); if(d>104.) return vec3(1.); vec
 /* the sunlight the clouds let through to a point: read from the map of their shadows where the ray towards the sun meets the cloud base, and taken from the plain field beyond it */
 float cloudShade(vec3 w){ vec2 p=w.xz+uSun.xz/max(uSun.y,.12)*max(uCloudY+uCloud.z-w.y,0.), u=(p+uCloudShD-uCloudShO.xy)/max(uCloudShO.z,1.)+.5; float t=uCloudShO.z>0.&&all(greaterThan(u,vec2(.01)))&&all(lessThan(u,vec2(.99)))?.07+.93*texture2D(uCloudSh,u).r:1.-.93*cloudCov(p+uSun.xz/max(uSun.y,.12)*uCloud.w*.25); return mix(1.,t,smoothstep(0.,.15,uCloud.x)); }
 vec3 ambient(vec3 n){ vec3 a=skyAt(normalize(vec3(n.x*.7,max(n.y,0.)+.45,n.z*.7)),7.); vec3 g=skyAt(vec3(0,1,0),8.)*vec3(.16,.17,.1)+uSunCol*max(uSun.y,0.)*vec3(.018,.02,.01); a=mix(vec3(dot(a,vec3(.3,.5,.2))),a,.4); return (mix(g,a,n.y*.42+.58)*uAmb+uFlash*vec3(.5,.55,.7)); }
+/* a surface in shade does not mirror the glow about a low sun, which whatever shades it hides */
+vec3 glint(vec3 R,float sh){ R.y=max(R.y,.45*(1.-sh)*(1.-smoothstep(.22,.38,uSun.y))); return normalize(R); }
 vec3 air(vec3 c,vec3 w){
   vec3 v=w-uCam; float d=length(v); v/=d; float m=uMist.x*exp(-max(uCam.y-uMistBase.y-.0*w.x,-20.)/uMist.y), k=clamp(v.y*d/uMist.y,-20.,20.); m*=abs(k)<.01?1.:(1.-exp(-k))/k;
-  float f=1.-exp(-d*uHaze-min(d*m,12.)); vec3 s=skyAt(normalize(vec3(v.x,.035,v.z)),4.6); return mix(c,s,f);
+  float f=1.-exp(-d*uHaze-min(d*m,12.)); vec3 s=skyAt(normalize(vec3(v.x,.035,v.z)),4.6);
+  /* towards a low sun the haze glows, but not the air that lies in the shade of a hill: that has the colour of the sky to the side */
+  float to=smoothstep(.2,.55,dot(v.xz,uSun.xz)/(length(v.xz)*length(uSun.xz)+1e-4))*(1.-smoothstep(.22,.38,uSun.y))*smoothstep(8.,24.,d); if(to>0.){ float lit=(hillLit(w)+hillLit(uCam+v*d*.4))*.5; if(lit<1.) s=mix(s,min(s,skyAt(normalize(vec3(-uSun.z,.035*length(uSun.xz),uSun.x)),4.6)*1.1),to*(1.-lit)); }
+  return mix(c,s,f);
 }
 // snow on a surface that faces up: a little lies first in the flattest places, and more spreads from them
 float snowOn(vec3 w,float up){ float n=texture2D(uNoise,w.xz/23.).r*.6+texture2D(uNoise,w.xz/3.1+.3).g*.4; return smoothstep(.5,.85,up+uSnow.x*.55-.55+(n-.5)*.35)*smoothstep(0.,.25,uSnow.x); }
@@ -124,7 +134,7 @@ export class Shadows {
       const t = new THREE.WebGLRenderTarget(size, size, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); t.depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
       t.depthTexture.compareFunction = THREE.LessEqualCompare; t.depthTexture.minFilter = t.depthTexture.magFilter = THREE.LinearFilter; U[(i < 3 ? 'uSh' : 'uSg') + i % 3].value = t.depthTexture; return t;
     });
-    const s = this.sky = new THREE.WebGLRenderTarget(1024, 1024, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); s.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); s.depthTexture.compareFunction = THREE.LessEqualCompare; s.depthTexture.minFilter = s.depthTexture.magFilter = THREE.LinearFilter; U.uShSky.value = s.depthTexture; this.maps.push(s); this.age = [99, 99, 99]; this.from = this.R.map(() => new THREE.Vector3(1e9, 0, 0)); this.over = new THREE.OrthographicCamera(-110, 110, 110, -110, 1, 900); this.overAt = new THREE.Vector3(1e9, 0, 0);
+    const s = this.sky = new THREE.WebGLRenderTarget(1024, 1024, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); s.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); s.depthTexture.compareFunction = THREE.LessEqualCompare; s.depthTexture.minFilter = s.depthTexture.magFilter = THREE.LinearFilter; U.uShSky.value = s.depthTexture; const hl = this.hill = new THREE.WebGLRenderTarget(1024, 1024, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); hl.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); hl.depthTexture.compareFunction = THREE.LessEqualCompare; hl.depthTexture.minFilter = hl.depthTexture.magFilter = THREE.LinearFilter; U.uShHill.value = hl.depthTexture; this.hillCam = new THREE.OrthographicCamera(-4500, 4500, 4500, -4500, 1, 18000); this.hillAt = new THREE.Vector3(1e9, 0, 0); this.maps.push(s); this.age = [99, 99, 99]; this.from = this.R.map(() => new THREE.Vector3(1e9, 0, 0)); this.over = new THREE.OrthographicCamera(-110, 110, 110, -110, 1, 900); this.overAt = new THREE.Vector3(1e9, 0, 0);
     this.cams = this.R.map(r => new THREE.OrthographicCamera(-r, r, r, -r, 1, 4000)); this.frame = 0; this.bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1); this.sun = new THREE.Vector3();
   }
   resize(n) {                                             // another size of map, drawn afresh on the next frame
@@ -144,6 +154,11 @@ export class Shadows {
       U.uShM.value[i].copy(this.bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse); U.uShadowPass.value = i + 1;
       this.scene.traverse(m => { if (m.isMesh) m.visible = m.userData.on !== false && (m.userData.cascade === undefined || m.userData.cascade(i)); });
       renderer.setRenderTarget(this.maps[i]); renderer.clear(); renderer.render(this.scene, c);
+    }
+    // the hills' own shadows, of the land alone; the map moves by whole texels, as those above do
+    if (sun.y < 0.6 && (jump || f % 20 === 7 || (this.hillSun ??= sun.clone()).distanceTo(sun) > 0.006 || Math.hypot(eye.x - this.hillAt.x, eye.z - this.hillAt.z) > 250)) { this.hillSun = (this.hillSun || sun.clone()).copy(sun);
+      const c = this.hillCam, step = 9000 / 1024; this.hillAt.copy(eye); c.up.copy(up); c.position.copy(sun).multiplyScalar(9000).add(eye); c.lookAt(eye); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); const o = this.hold.clone().applyMatrix4(c.matrixWorldInverse), dx = o.x % step, dy = o.y % step; c.left = -4500 + dx; c.right = 4500 + dx; c.top = 4500 + dy; c.bottom = -4500 + dy; c.updateProjectionMatrix();
+      U.uHillM.value.copy(this.bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse); U.uShadowPass.value = 3; this.scene.traverse(m => { if (m.isMesh) m.visible = m.userData.on !== false && !!m.userData.cascade?.(3); }); renderer.setRenderTarget(this.hill); renderer.clear(); renderer.render(this.scene, c);
     }
     // what stands overhead changes only as one walks and as trees arrive
     if (all || f % 90 === 20 || Math.hypot(eye.x - this.overAt.x, eye.z - this.overAt.z) > 8) {

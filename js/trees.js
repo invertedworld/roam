@@ -149,7 +149,7 @@ uniform vec4 uCrown;   // trees in the distance: sunlight that reaches the shade
 /* Snow on needles and evergreen leaves: it lies in broken patches on the sprays that face up, most of it over the top of the
    crown, and the green shows between and beneath. up is how far the spray faces up, n a noise about a half, ao the light within the crown. */
 float snowySpray(float up,float crown,float n,float ao){ return smoothstep(.1,.6,uSnow.x)*smoothstep(.6,.76,n+.3*up*smoothstep(-.5,.5,crown)-.04)*mix(.45,.92,ao); }
-vec3 leafLight(vec3 c,vec3 N,float ao,vec3 w,float sh,vec3 V,vec3 sky){ float d=dot(N,uSun), nl=clamp(d*.78+.22,0.,1.), th=clamp(-d*.6+.4,0.,1.)*(.35+.65*pow(max(dot(-V,uSun),0.),3.)); vec3 o=c*(uSunCol*sh*(nl*mix(.6,1.,ao)+th*vec3(.75,.8,.25)*ao)+ambient(normalize(N+vec3(0,.4,0)))*(.4+.6*sky)*mix(.32,1.,ao)*1.1); vec3 H=normalize(V+uSun); o+=uSunCol*sh*pow(max(dot(N,H),0.),18.)*(.012+.07*uWet)*ao+skyAt(reflect(-V,N),6.)*(.012+.03*uWet)*ao; return o; }
+vec3 leafLight(vec3 c,vec3 N,float ao,vec3 w,float sh,vec3 V,vec3 sky){ float d=dot(N,uSun), nl=clamp(d*.78+.22,0.,1.), th=clamp(-d*.6+.4,0.,1.)*(.35+.65*pow(max(dot(-V,uSun),0.),3.)); vec3 o=c*(uSunCol*sh*(nl*mix(.6,1.,ao)+th*vec3(.75,.8,.25)*ao)+ambient(normalize(N+vec3(0,.4,0)))*(.4+.6*sky)*mix(.32,1.,ao)*1.1); vec3 H=normalize(V+uSun); o+=uSunCol*sh*pow(max(dot(N,H),0.),18.)*(.012+.07*uWet)*ao+skyAt(glint(reflect(-V,N),sh),6.)*(.012+.03*uWet)*ao; return o; }
 `;
 /* A tree exposed to the prevailing south-westerly (e, 0 to 1, and felt as its square, so that only the high open ground shapes a tree strongly) is bent towards the north-east, more the higher up it, and its crown
    is cut back on the windward side and drawn out on the lee. q is measured from the foot of the trunk, H is the tree's height. */
@@ -216,7 +216,7 @@ void main(){ if(texture2D(uCol,vU).a<.4) discard; gl_FragColor=vec4(1.); }
 ` + LIGHT + SURF + /* glsl */`
 void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); if(uMix>0.) t=mix(t,pic(uCol2),uMix); t.a=min(1.,t.a*mix(1.,3.2,uBare)); vec2 z=fwidth(vU)*vec2(4096.,2816.); float lod=clamp(log2(max(z.x,z.y)),0.,4.), th=mix(.5,.3,lod/4.); if(t.a<th*.6) discard; float a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); vec3 c=t.rgb*t.rgb*(.8+.4*vTint)*kin(vTint); vec3 N=normalize((uMix>0.?mix(pic(uNor),pic(uNor2),uMix):pic(uNor)).rgb*2.-1.); float k=cos(vRot), s=sin(vRot); N.xz=mat2(k,s,-s,k)*N.xz; vec3 V=normalize(uCam-vW); if(uSnow.x>.02){ float k=snowySpray(.85*smoothstep(-.2,.9,N.y),N.y,texture2D(uNoise,vA*.62+vTint*7.3).g*.55+texture2D(uNoise,vA*.17+vTint*3.1).b*.45,smoothstep(.12,.42,t.g))*(c.g>c.r*1.05?.9:.6); c=mix(c,SNOW*.9,k); }
   vec3 side=normalize(vec3(V.z,0.,-V.x)), P=side*vA.x+cross(V,side)*vA.y+V*sqrt(max(0.,1.-dot(vA,vA)));   /* where the leaf stands on the crown, whose sunny side shades the rest */
-  float ao=mix(.3,1.,smoothstep(-.9,.6,vA.y)); float sh=mix(at2(vW+uSun*(1.5+max(0.,-dot(vW-vR,uSun))),uSun),.8,smoothstep(580.,700.,distance(vW,uCam)))*cloudShade(vR)*mix(uCrown.x,uCrown.y,smoothstep(-.35,.75,dot(P,uSun))); c*=uCrown.w; gl_FragColor=vec4(air(leafLight(c,N,ao,vW,sh,V,vec3(uCrown.z)),vW),a*faded(vFade)); }
+  float ao=mix(.3,1.,smoothstep(-.9,.6,vA.y)); float sh=mix(at2(vW+uSun*(1.5+max(0.,-dot(vW-vR,uSun))),uSun),.8,smoothstep(580.,700.,distance(vW,uCam)))*hillShade(vW)*cloudShade(vR)*mix(uCrown.x,uCrown.y,smoothstep(-.35,.75,dot(P,uSun))); c*=uCrown.w; gl_FragColor=vec4(air(leafLight(c,N,ao,vW,sh,V,vec3(uCrown.z)),vW),a*faded(vFade)); }
 #endif`;
 
 export class Trees {

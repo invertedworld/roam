@@ -4,8 +4,8 @@
 
    A flight is played back as a glide through its key frames: the eye follows a smooth curve through them, slowing only
    at the first and the last, and between two key frames the hour, the weather and the season change gradually from the
-   one to the other over the way between them. Space ends the playback where the camera is, in the hour and weather of
-   that moment; any other key, a click or a touch returns to the place, the view and the conditions that were left.
+   one to the other over the way between them. At its end the camera is left where it is, and Space ends the playback in
+   the same way at any moment, in the hour and weather of that moment; any other key, a click or a touch returns to the place, the view and the conditions that were left.
 
    A flight is also made into a film, an MP4 or a GIF: each frame is drawn at a fixed step of time, once the land about
    it is made, and the file is downloaded at the end.
@@ -158,18 +158,18 @@ export function createFlight(o) {
   }
   function step(dt) {
     if (!play?.ready) return; play.t = Math.min(play.t + dt, play.P.dur); const r = pose(play.P, play.t); play.sky = r.moving;
-    if (play.t >= play.P.dur) { if (play.back) return pause(); play.end = (play.end || 0) + dt; if (play.end > 1.2) stop(); }
+    if (play.t >= play.P.dur) { if (play.back) return pause(); play.end = (play.end || 0) + dt; if (play.end > 0.4) stay(); }   /* one is left where the flight ends */
   }
   // Space: the flight ends where it is, flying, in the conditions of the moment, and with the season nearest
   function stay() {
-    if (!play) return; const P = play.P, back = play.back, [i, s] = segment(P, along(P, play.t)), k = s < 0.5 ? P.K[i] : P.K[i + 1]; play = null; hide(); o.setSeason(k.season); const w = o.weather; w.end = w.hours + 2; me.fly = true; changed(); o.took?.();
+    if (!play) return; const P = play.P, back = play.back, [i, s] = segment(P, along(P, play.t)), k = s < 0.5 ? P.K[i] : P.K[i + 1]; play = null; saved = null; hide(); o.setSeason(k.season); const w = o.weather; w.end = w.hours + 2; w.lie = w.snow > 0.99 ? 'snow' : null; me.fly = true; changed(); o.took?.();
     if (back && ed) showEdit();
   }
   async function stop() { if (!play) return; const back = play.back; play = null; hide(); changed(); if (saved) await o.arrive(saved); saved = null; if (back && ed) { ed.t = null; showEdit(); } }
   // Space while an edited flight plays: it stops where it is, in the conditions of the moment, with the key frame at the start of its segment chosen, and goes on from there at the next Space
   function pause() {
     if (!play?.back || !ed) return; const P = play.P, t = play.t, end = t >= P.dur, [i, s] = segment(P, along(P, play.t)), k = s < 0.5 ? P.K[i] : P.K[i + 1];
-    play = null; saved = null; hide(); o.setSeason(k.season); const w = o.weather; w.end = w.hours + 2; me.fly = true; changed();
+    play = null; saved = null; hide(); o.setSeason(k.season); const w = o.weather; w.end = w.hours + 2; w.lie = w.snow > 0.99 ? 'snow' : null; me.fly = true; changed();
     ed.sel = end ? P.K.length - 1 : i; ed.t = end ? null : t; showEdit();
   }
 

@@ -279,12 +279,15 @@ export function trees(x0, z0) {
 }
 
 // plants of the ground, drawn near the eye only
-export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop', 'dandelion'];
+export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop', 'dandelion',
+  'primrose', 'cowslip', 'anemone', 'marigold', 'campion', 'forgetmenot', 'orchid', 'trefoil', 'harebell', 'knapweed', 'scabious', 'willowherb', 'meadowsweet', 'cornflower'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
 let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
 // plants that stand tall or spread wide, kept back from the paths so that they do not grow across them
-const SPREAD = new Set(['bracken', 'fern', 'bramble', 'nettle', 'foxglove', 'parsley', 'thistle', 'reed', 'rush', 'iris', 'log', 'garlic', 'bilberry', 'heather'].map(n => PLANTS.indexOf(n)));
+const SPREAD = new Set(['bracken', 'fern', 'bramble', 'nettle', 'foxglove', 'parsley', 'thistle', 'reed', 'rush', 'iris', 'log', 'garlic', 'bilberry', 'heather', 'willowherb', 'meadowsweet'].map(n => PLANTS.indexOf(n)));
+const TALLER = { [PL.cowslip]: 1.55, [PL.trefoil]: 1.6, [PL.forgetmenot]: 1.4, [PL.orchid]: 1.3, [PL.harebell]: 1.3, [PL.primrose]: 1.2 };   // the small ones, drawn up by the grass they grow in
+const COMMON = new Set(['buttercup', 'daisy', 'clover', 'dandelion', 'thistle'].map(n => PL[n]));
 export function plants(x0, z0) {
   const out = [], R = new Region(x0, z0, PLANT_TILE, 0.5), st = 0.8, a0 = Math.ceil(x0 / st), b0 = Math.ceil(z0 / st);
   for (let j = b0; j * st < z0 + PLANT_TILE; j++) for (let i = a0; i * st < x0 + PLANT_TILE; i++) {
@@ -310,6 +313,13 @@ export function plants(x0, z0) {
         [PL.dandelion, 1.1 * open * (1 - 0.6 * damp) * (1 - 0.5 * o.rough) * smooth(0.02, 0.4, p(18, 362) + 0.4 * p(5, 363))]];;
       const clear = smooth(1.3, 2.8, o.pd); if (clear < 1) for (const e of list) if (SPREAD.has(e[0])) e[1] *= clear; else if (e[0] === PL.stone) e[1] *= smooth(0.9, 1.8, o.pd);
       let t = 0; for (const e of list) t += Math.max(0, e[1]); if (r < Math.min(0.96, t)) s = choose(k, list); if (s === PL.stone) sc = 0.3 + 1.2 * hash(i, j, 325) ** 3; else if (s === PL.nettle) sc = 0.8 + 0.6 * hash(i, j, 325);
+      /* the rarer flowers stand where nothing else does, and here and there among the commonest, each in patches of its own */
+      if ((s < 0 || (COMMON.has(s) && hash(i, j, 380) < 0.4)) && o.pd > 0.9) {
+        const f = (l, q, a = 0.1, b = 0.38) => smooth(a, b, p(l, q) + 0.3 * p(l * 0.22, q + 20)), low = 1 - o.moor, dry = 1 - damp, more = [[PL.primrose, (0.5 * edge + 0.22 * w + 0.7 * bank) * low * f(15, 381)], [PL.cowslip, 0.5 * open * up * dry * f(34, 382)], [PL.anemone, 0.9 * w * f(28, 383)], [PL.marigold, (0.9 * bank + 0.45 * damp * (1 - w)) * low * f(10, 384)],
+          [PL.campion, (0.6 * edge + 0.25 * bank) * low * f(19, 385)], [PL.forgetmenot, (0.6 * bank + 0.25 * damp * (1 - w) + 0.12 * edge) * low * f(8, 386)], [PL.orchid, open * (0.22 * damp + 0.1 * up) * f(40, 387, 0.16, 0.42)], [PL.trefoil, 0.6 * open * dry * f(22, 388)], [PL.harebell, (0.45 * open * o.rough + 0.1 * o.moor * dry) * f(17, 389)],
+          [PL.knapweed, 0.45 * open * f(31, 390)], [PL.scabious, 0.38 * open * dry * f(27, 391)], [PL.willowherb, (0.5 * edge + 0.14 * open * o.rough) * f(24, 392, 0.16, 0.42)], [PL.meadowsweet, (0.5 * damp * (1 - w) + 0.5 * bank) * low * f(16, 393)], [PL.cornflower, 0.5 * open * up * dry * smooth(0.3, 0.5, p(60, 342))]];
+        if (clear < 1) for (const e of more) if (SPREAD.has(e[0])) e[1] *= clear; let u = 0; for (const e of more) u += e[1]; if (hash(i, j, 394) < Math.min(0.9, u)) { s = choose(hash(i, j, 395), more); sc = (0.75 + 0.5 * hash(i, j, 324)) * (TALLER[s] || 1); }
+      }
     }
     if (s >= 0) { const c = v => clamp(Math.round((v + 1) * 127), 0, 254); out.push(x - x0, o.h, z - z0, s, sc, hash(i, j, 326) * 6.2832, hash(i, j, 327), c(-V.gx) * 256 + c(-V.gz)); }
   }

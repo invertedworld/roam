@@ -78,7 +78,7 @@ void main(){
   if(uDamp.x>.01){ float d=uDamp.x*(1.-earth*.8)*(1.-wood*.6)*(1.-he*.4); c=mix(c,c*.8+vec3(.035,.045,.055),d*.7); gloss=mix(gloss,.34,d*.6); }   /* dew: a grey sheen over the turf */
   if(uSnow.x>.01){ float s=snowOn(vW,vN.y*1.1-.12)*(1.-wood*.45*(1.-canopy)); s*=1.-smoothstep(.0,.5,pud)*.7; c=mix(c,SNOW*(.88+.12*fine+.08*(n2.r-.5)),s); N=normalize(mix(N,normalize(vN+vec3(n3.r-.5,0.,n3.g-.5)*.08),s)); gloss=mix(gloss,.25,s); pud*=1.-s; }
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
-  vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(reflect(-V,N),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
+  vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(glint(reflect(-V,N),max(sh,pud)),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
   /* far off the ground is too coarse to hold a stream's channel, and hides the water in it: there the bed itself is drawn as water */
   float far=stream*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(vec3((n2.r-.5)*.12,1.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
   gl_FragColor=vec4(air(o,vW),0.);   // a nought kept with the colour marks the ground itself, for the shade in corners
@@ -156,7 +156,7 @@ export class Ground {
     const g = new THREE.BufferGeometry(); g.setAttribute('grid', this.shared.grid); g.setIndex(this.shared.index); g.setAttribute('y', new THREE.BufferAttribute(r.y, 2)); g.setAttribute('slope', new THREE.BufferAttribute(r.n, 4, true));
     const ib = new THREE.InterleavedBuffer(r.m, 8); g.setAttribute('m1', new THREE.InterleavedBufferAttribute(ib, 4, 0, true)); g.setAttribute('m2', new THREE.InterleavedBufferAttribute(ib, 4, 4, true)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Math.hypot(p.s * 0.7072, (r.hi - r.lo) / 2 + 1));
     const u = { uPiece: { value: new THREE.Vector4(0, 0, p.s / Q, this.reach(p.l)) }, uEye: this.eye }, m = material({ vs: VS, fs: FS, uniforms: u }); p.u = u; p.lo = r.lo; p.hi = r.hi; p.y = r.y; p.g = g;
-    p.mesh = new THREE.Mesh(g, m.main); p.sh = new THREE.Mesh(g, m.shadow); p.mesh.visible = false; p.sh.userData.on = false; p.sh.userData.cascade = c => c === 2 ? p.l >= 1 || this.shown.has(p) : p.l <= 2; for (const q of [p.mesh, p.sh]) { q.matrixAutoUpdate = false; } this.scene.add(p.mesh); this.shadowScene.add(p.sh); p.grass = r.grass; p.ready = true; this.place(p);
+    p.mesh = new THREE.Mesh(g, m.main); p.sh = new THREE.Mesh(g, m.shadow); p.mesh.visible = false; p.sh.userData.on = false; p.sh.userData.cascade = c => c === 3 ? p.l >= 2 : c === 2 ? p.l >= 1 || this.shown.has(p) : p.l <= 2; for (const q of [p.mesh, p.sh]) { q.matrixAutoUpdate = false; } this.scene.add(p.mesh); this.shadowScene.add(p.sh); p.grass = r.grass; p.ready = true; this.place(p);
   }
   place(p) { p.u.uPiece.value.x = p.x - this.ox; p.u.uPiece.value.y = p.z - this.oz; p.g.boundingSphere.center.set(p.x - this.ox + p.s / 2, (p.lo + p.hi) / 2, p.z - this.oz + p.s / 2); }
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; for (const p of this.pieces.values()) if (p.ready) this.place(p); }
