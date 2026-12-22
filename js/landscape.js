@@ -374,7 +374,7 @@ export function trees(x0, z0) {
 
 // plants of the ground, drawn near the eye only
 export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop', 'dandelion',
-  'primrose', 'cowslip', 'anemone', 'marigold', 'campion', 'forgetmenot', 'orchid', 'trefoil', 'harebell', 'knapweed', 'scabious', 'willowherb', 'meadowsweet', 'cornflower'];
+  'primrose', 'cowslip', 'anemone', 'marigold', 'campion', 'forgetmenot', 'orchid', 'trefoil', 'harebell', 'knapweed', 'scabious', 'willowherb', 'meadowsweet', 'cornflower', 'lily'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
 let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
@@ -387,6 +387,8 @@ export function plants(x0, z0) {
   for (let j = b0; j * st < z0 + PLANT_TILE; j++) for (let i = a0; i * st < x0 + PLANT_TILE; i++) {
     const x = (i + (hash(i, j, 320) - 0.5) * 0.95) * st, z = (j + (hash(i, j, 321) - 0.5) * 0.95) * st; if (x < x0 || z < z0 || x >= x0 + PLANT_TILE || z >= z0 + PLANT_TILE) continue;
     const r = hash(i, j, 322), k = hash(i, j, 323), o = R.at(x, z, O), w = o.wood, open = (1 - w) * (1 - o.moor), p = (l, s) => gnoise(x / l, z / l, s); let list = null, s = -1, sc = 0.75 + 0.5 * hash(i, j, 324);
+    /* water lilies on still water in the lower country, in rafts over the shallows; they float, and keep the depth beneath them in place of a lean */
+    if (o.q < 0.05 && o.area === 1e9 && o.rel < 130 && o.fall < 0.1) { const dep = o.level - o.h; if (dep > 0.3 && dep < 2.4 && r < 0.62 * smooth(0.02, 0.24, p(21, 273) + 0.35 * p(6, 274)) * smooth(0.3, 0.6, dep) * (1 - smooth(1.7, 2.4, dep))) { out.push(x - x0, o.level + 0.03, z - z0, PL.lily, 0.8 + 0.5 * hash(i, j, 324), hash(i, j, 326) * 6.2832, hash(i, j, 327), clamp(Math.round(dep / 2.5 * 254), 0, 254) * 256 + 127); continue; } }
     if (o.q < 0.05) {
       if (o.area >= STREAM_A) {
         const dep = o.level - o.h; if (o.fall > 0.1) { /* nothing lies on a fall */ } else if (dep < 1.6 && r < (o.sw < 3 ? 0.2 : 0.05 + 0.2 * o.gorge) * (1 - 0.8 * o.pool)) { s = PL.stone; sc = (0.3 + 1.1 * k * k) * Math.min(1, 0.45 + o.sw * 0.35); } else if (r > 0.45 && o.gorge < 0.1 && dep < 0.4 && o.sw > 2 && p(14, 330) > 0.1 && o.q > -2) s = PL.reed;
