@@ -19,7 +19,7 @@ const v3 = (...a) => new THREE.Vector3(...a), V2 = (...a) => new THREE.Vector2(.
 export const U = {
   uTime: { value: 0 }, uCam: { value: v3() }, uSun: { value: v3(0, 1, 0) }, uSunCol: { value: v3(1, 1, 1) }, uAmb: { value: 1 }, uPano: { value: null }, uPanoOld: { value: null }, uPanoMix: { value: 1 }, uNoise: { value: noiseTexture() },
   uWind: { value: new THREE.Vector4(1, 0, 0.3, 0) }, uHaze: { value: 4e-5 }, uMist: { value: V2(0, 30) }, uMistBase: { value: v3(0, 0, 0) },
-  uWet: { value: 0 }, uPuddle: { value: 0 }, uRain: { value: 0 }, uErode: { value: 0 }, uFlood: { value: 0 }, uSilt: { value: 0 }, uRunoff: { value: 0 }, uDry: { value: 0 }, uFlash: { value: 0 },
+  uWet: { value: 0 }, uPuddle: { value: 0 }, uRain: { value: 0 }, uErode: { value: 0 }, uFlood: { value: 0 }, uSilt: { value: 0 }, uRunoff: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uFlash: { value: 0 },
   uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCloudSh: { value: null }, uCloudShO: { value: v3(0, 0, 0) }, uCloudShD: { value: V2() }, uCloudY: { value: 0 }, uCirrus: { value: 0.3 },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShHill: { value: null }, uHillM: { value: new THREE.Matrix4() }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },

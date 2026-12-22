@@ -122,17 +122,17 @@ export class Region {
       const u = (H + 0.055 * x - 0.034 * z + 34 * gnoise(x / 540, z / 540, 249) + 7 * r1 * f(44) + 5 * r2 * f(17) + 1.7 * r3 * (1 - smooth(0.9, 2, c)) + 0.55 * r4) / T, n = Math.floor(u), t = u - n, part = gnoise(x / 260 + n * 4.7, z / 260, 250) + 0.3 * r1;
       const a = crag * (0.62 + 0.24 * hash(n, 11, 230)) * smooth(0.16, 0.34, hash(n, 12, 230)) * smooth(-0.35, 0.05, part);
       if (a > 0.01) {
-        const m = 0.4 + 0.2 * hash(n, 13, 230), k = Math.max(0.066 + 0.035 * hash(n, 14, 230), 2.6 * c * slope / T), s = clamp((t - m + k) / (2 * k), 0, 1), w = 0.5 * r1 + 0.7 * r2 + 0.3 * r3, v = s * 5 + w, e = Math.floor(v), led = (e + smooth(0.42, 0.95, v - e) - w) / 5, up = lerp(s * s * (3 - 2 * s), clamp(led, 0, 1), 0.85 * smooth(0, 0.12, s) * (1 - smooth(0.88, 1, s)) * (1 - smooth(0.6, 2.4, c)));
+        const m = 0.4 + 0.2 * hash(n, 13, 230), k0 = 0.066 + 0.035 * hash(n, 14, 230), k = Math.max(k0, 2.6 * c * slope / T), s = clamp((t - m + k) / (2 * k), 0, 1), w = 0.5 * r1 + 0.7 * r2 + 0.3 * r3, v = s * 5 + w, e = Math.floor(v), led = (e + smooth(0.42, 0.95, v - e) - w) / 5, up = lerp(s * s * (3 - 2 * s), clamp(led, 0, 1), 0.85 * smooth(0, 0.12, s) * (1 - smooth(0.88, 1, s)) * (1 - smooth(0.6, 2.4, c)));
         h += a * T * (up - t); wall = smooth(0.12, 0.4, a) * smooth(m - 1.25 * k, m - 0.85 * k, t) * (1 - smooth(m + 0.9 * k + 1.6 * c * slope / T, m + 1.35 * k + 2.4 * c * slope / T, t)); rock = Math.max(rock, wall);
 /* scree: what falls from the face lies piled against it at the angle at which loose stone rests, in fans that spread
            from the gullies, their lower edge breaking up into the grass */
-        const base = Math.max(0.12, m - k), fan = 1 - smooth(-0.35, 0.65, r1 + 0.35 * r2), d = t / base, heap = smooth(0.12, 0.34, a) * (0.3 + 0.7 * fan), ragged_ = 0.42 * (gnoise(x / 13, z / 13, 251) + 0.5 * gnoise(x / 4.3, z / 4.3, 270)) * f(4.3);
-        h += heap * (0.42 * base * T) * Math.min(1, d) ** 1.5 * (1 - smooth(base, base + 1.3 * k, t));
-        foot = smooth(0.12, 0.34, a) * smooth(0.06, 0.3, d + ragged_ - 0.35 * (1 - fan)) * (1 - smooth(base + 0.35 * k, base + 1.1 * k, t)); wall *= 1 - foot; rock = Math.max(rock * (1 - foot), 0.12 * foot); gravel = Math.max(gravel, foot);
+        const base = Math.max(0.12, m - k0), fan = 1 - smooth(-0.35, 0.65, r1 + 0.35 * r2), d = t / base, heap = smooth(0.12, 0.34, a) * (0.3 + 0.7 * fan), ragged_ = 0.42 * (gnoise(x / 13, z / 13, 251) + 0.5 * gnoise(x / 4.3, z / 4.3, 270));
+        h += heap * (0.42 * base * T) * Math.min(1, d) ** 1.5 * (1 - smooth(base, base + 1.3 * k, t));   // (where it lies is settled by the cliff itself, not by how finely it is drawn, or its edge would jump from one piece of ground to the next)
+        foot = smooth(0.12, 0.34, a) * smooth(0.06, 0.3, d + ragged_ - 0.35 * (1 - fan)) * (1 - smooth(base + 0.35 * k0, base + 1.1 * k0, t)); wall *= 1 - foot; rock = Math.max(rock * (1 - foot), 0.12 * foot); gravel = Math.max(gravel, foot);
       }
     }
     /* and on the steepest open ground near by, runs of it with no cliff above */
-    if (crag > 0.05 && c <= 32) { const run = smooth(0.05, 0.4, crag) * smooth(0.46, 0.6, slope) * (1 - smooth(0.92, 1.12, slope)) * smooth(-0.04, 0.2, gnoise(x / 64, z / 64, 271) + 0.35 * gnoise(x / 15, z / 15, 272) * f(15)) * (1 - wall); gravel = Math.max(gravel, 0.95 * run); rock = Math.max(rock, 0.12 * run); foot = Math.max(foot, 0.6 * run); }
+    if (crag > 0.05 && c <= 32) { const run = smooth(0.05, 0.4, crag) * smooth(0.46, 0.6, slope) * (1 - smooth(0.92, 1.12, slope)) * smooth(-0.04, 0.2, gnoise(x / 64, z / 64, 271) + 0.35 * gnoise(x / 15, z / 15, 272)) * (1 - wall); gravel = Math.max(gravel, 0.95 * run); rock = Math.max(rock, 0.12 * run); foot = Math.max(foot, 0.6 * run); }
     // the high faces of the mountains: bare rock in ribs and gullies, with scree lying wherever it is a little less steep
     if (alp > 0.01 && c < 64) {
       const n = gnoise(x / 140, z / 140, 232) + 0.5 * gnoise(x / 41, z / 41, 233), face = alp * smooth(0.7, 0.98, slope + 0.22 * n), rib = 1 - 2 * Math.abs(gnoise(x / 52 + 0.4 * n, z / 52, 234)), r2 = 1 - 2 * Math.abs(gnoise(x / 17, z / 17, 235));
@@ -174,7 +174,7 @@ export class Region {
           else if (!under) {
             const bw = (0.45 + 0.3 * hw0 + Math.min(top - level, 6) * 0.95) * (1 - 0.7 * outer) * (1 + 1.5 * inner) * (1 - gorge) + gorge * Math.min(lerp(0.6 + 0.36 * (top - level), 2 + 1.7 * (top - level), open), hw + 5 + 12 * gorge), t0 = smooth(0, bw, q), tiers = Math.max(1.5, (top - level) / 2.9), w0 = gorge > 0.02 ? block(2.5 * gnoise(x / 14, z / 14, 254), bk) * 0.45 + 0.35 * gnoise(x / 5, z / 5, 255) : 0, v = t0 * tiers + w0, e0 = Math.floor(v), t = gorge > 0.02 ? lerp(t0, clamp((e0 + smooth(0.45, 0.95, v - e0) - w0) / tiers, 0, 1), 0.9 * gorge * (1 - 0.9 * open) * smooth(0, 0.1, t0) * (1 - smooth(0.9, 1, t0)) * f(6)) : t0, keep = 1 - smooth(hw0 + 3, hw0 * 1.5 + 5, q);
             const bed = level + (top - level) * (inner > 0.15 ? t * t : t); h = q < bw ? bed : Math.max(h, lerp(h, level + 0.26 + 0.1 * hw0, keep));
-            const e = (1 - t) * smooth(0, 0.35, top - level); gravel = Math.max((1 - smooth(0, 0.35, q)) * 0.8, inner * 1.4 * (1 - smooth(bw * 0.35, bw * 0.8, q))); bare = Math.max(bare, e * (0.35 + 0.65 * outer + 0.25 * gnoise(x / 4, z / 4, 227)) * (1 - gravel) * (1 - gorge));
+            const e = (1 - t) * smooth(0, 0.35, top - level); gravel = Math.max(gravel * smooth(0.4, 3 + 0.5 * hw0, q), (1 - smooth(0, 0.35, q)) * 0.8, inner * 1.4 * (1 - smooth(bw * 0.35, bw * 0.8, q))); bare = Math.max(bare, e * (0.35 + 0.65 * outer + 0.25 * gnoise(x / 4, z / 4, 227)) * (1 - gravel) * (1 - gorge));
             if (gorge > 0.02) { const w = smooth(0.1, 0.45, gorge) * smooth(0.5, 1.6, top - level) * (1 - smooth(0.25, 0.6, open + 0.5 * gnoise(x / 7, z / 7, 263))) * (1 - smooth(bw * 0.9 + 1.2 * c, bw * 1.25 + 0.6 + 1.8 * c, q)); wall = Math.max(wall, w); rock = Math.max(rock, w); gravel *= 1 - w; glen = gorge * (1 - smooth(bw + 1, bw + 9, q)); }
             wet = Math.max(wet, 0.85 * (1 - smooth(0, 3 + hw0, q))); if (fall > 0) rock = Math.max(rock, fall * (1 - smooth(1, 2.5 + hw0, q)));
           }
@@ -238,8 +238,9 @@ export function ground(x0, z0, size) {
     for (let q = 0; q < 8; q++) mk[k * 8 + q] = m[(j * 65 + i) * 8 + q];
   };
   for (let j = 0; j < 65; j++) for (let i = 0; i < 65; i++) put(j * 65 + i, i, j, 0);
-  const sk = c * 2.5 + 0.2; for (let i = 0; i < 65; i++) { const o = 65 * 65; put(o + i, i, 0, sk); put(o + 65 + i, i, 64, sk); put(o + 130 + i, 0, i, sk); put(o + 195 + i, 64, i, sk); }
-  return { y, n, m: mk, grass, lo: lo - sk, hi };
+  /* the skirt hides the join with a piece of another level, whose ground may stand higher or lower: it hangs as far as the two differ there and as the ground falls between one point and the next, which on a cliff is many metres */
+  let deep = 0; const sk = (i, j) => { const a = (j + 1) * M + i + 1, k = j * 65 + i, d = c * 2.5 + 0.2 + 1.5 * Math.abs(y[k * 2] - y[k * 2 + 1]) + 1.2 * Math.max(Math.abs(h[a + 1] - h[a]), Math.abs(h[a - 1] - h[a]), Math.abs(h[a + M] - h[a]), Math.abs(h[a - M] - h[a])); deep = Math.max(deep, d); return d; }, hung = new Float32Array(65); for (const [o, at] of [[0, i => [i, 0]], [65, i => [i, 64]], [130, i => [0, i]], [195, i => [64, i]]]) { for (let i = 0; i < 65; i++) hung[i] = sk(...at(i)); for (let i = 0; i < 65; i++) { let d = 0; for (let e = Math.max(0, i - 2); e <= Math.min(64, i + 2); e++) d = Math.max(d, hung[e]); put(65 * 65 + o + i, ...at(i), d); } }
+  return { y, n, m: mk, grass, lo: lo - deep, hi };
 }
 
 /* ---------- water ---------- */
@@ -259,7 +260,8 @@ function sheet(R, s, a, b, x0, z0, M, step, ha, hb) {
   }
 }
 export function water(x0, z0, size) {
-  const still = new Float32Array(1024).fill(-1e9), pools = []; for (let b = 0; b < 32; b++) for (let a = 0; a < 32; a++) { const x = x0 + a * 16, z = z0 + b * 16; let m = 0; for (let e = 0; e < 4; e++) m = Math.max(m, lakeAt(x + (e & 1) * 15.99, z + (e >> 1) * 15.99)); if (m > 0.7) { lakeAt(x + 8, z + 8); still[b * 32 + a] = LK.level; pools.push([a * 16, b * 16, LK.level]); } }
+  const still = new Float32Array(1024).fill(-1e9), margin = new Float32Array(1024).fill(-1e9), pools = [];   // margin: the ground about a lake that its water covers only when the level is raised
+  for (let b = 0; b < 32; b++) for (let a = 0; a < 32; a++) { const x = x0 + a * 16, z = z0 + b * 16; let m = 0; for (let e = 0; e < 4; e++) m = Math.max(m, lakeAt(x + (e & 1) * 15.99, z + (e >> 1) * 15.99)); if (m > 0.25) { lakeAt(x + 8, z + 8); if (LK.level < -1e8) continue; margin[b * 32 + a] = LK.level; if (m > 0.7) still[b * 32 + a] = LK.level; pools.push([a * 16, b * 16, LK.level]); } }
   const list = [], ends = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20), R = new Region(x0, z0, size, 0.5);
   for (let j = Math.floor((z0 - 40) / TILE); j <= Math.floor((z0 + size + 40) / TILE); j++) for (let i = Math.floor((x0 - 40) / TILE); i <= Math.floor((x0 + size + 40) / TILE); i++) {
     const t = tiles.get(tileKey(i, j)); if (!t) continue; const s = t.segs;
@@ -295,12 +297,14 @@ export function water(x0, z0, size) {
   pools.forEach(([x, z, y], i) => { const k = (strips + i) * 4; for (let e = 0; e < 4; e++) { pos.set([x + (e & 1) * 16, y, z + (e >> 1) * 16], (k + e) * 3); flow.set([1, 0, 0, 99], (k + e) * 4); foam[k + e] = lakeAt(x0 + x + (e & 1) * 15.999, z0 + z + (e >> 1) * 15.999); } idx.set([k, k + 2, k + 1, k + 2, k + 3, k + 1], (strips + i) * 6); lo = Math.min(lo, y); hi = Math.max(hi, y); });
   // how clear the water is: high streams and tarns let the light far down, and the water clouds with peat and silt on its way to the valley rivers
   const clearOf = P => { const r = new Float32Array(P.length / 3); for (let q = 0; q < r.length; q++) r[q] = smooth(18, 150, P[q * 3 + 1] - baseLevel(x0 + P[q * 3])); return r; };
+  // (the large rivers, which alone have a plain to flood, are marked with -1)
+  const rivers = r => { list.forEach((s, i) => { if (s[9] >= 5e7) r.fill(-1, i * 4, i * 4 + 4); }); return r; };
   const side = new Float32Array(n * 4); for (let q = 0; q < n * 4; q++) side[q] = q & 1 ? 1 : -1;
   if (M.idx.length) {   // the strips stay in the list, for finding the water's level; only the sheets are drawn in their place
     const join = (a, b, T) => { const r = new T(a.length + b.length); r.set(a); r.set(b, a.length); return r; }, v = n * 4;
-    const all = join(pos, M.pos, Float32Array); return { pos: all, clear: clearOf(all), flow: join(flow, M.flow, Float32Array), foam: join(foam, M.foam, Float32Array), side: join(side, M.side, Float32Array), falls: new Float32Array(falls), idx: join(idx, M.idx.map(q => q + v), Uint32Array), lo: Math.min(lo, M.lo), hi: Math.max(hi, M.hi), strips, still: pools.length ? still : null };
+    const all = join(pos, M.pos, Float32Array); return { pos: all, clear: rivers(clearOf(all)), flow: join(flow, M.flow, Float32Array), foam: join(foam, M.foam, Float32Array), side: join(side, M.side, Float32Array), falls: new Float32Array(falls), idx: join(idx, M.idx.map(q => q + v), Uint32Array), lo: Math.min(lo, M.lo), hi: Math.max(hi, M.hi), strips, still: pools.length ? still : null, margin: pools.length ? margin : null };
   }
-  return { pos, clear: clearOf(pos), flow, foam, side, falls: new Float32Array(falls), idx, lo, hi, strips, still: pools.length ? still : null };
+  return { pos, clear: rivers(clearOf(pos)), flow, foam, side, falls: new Float32Array(falls), idx, lo, hi, strips, still: pools.length ? still : null, margin: pools.length ? margin : null };
 }
 
 /* ---------- what grows where ---------- */

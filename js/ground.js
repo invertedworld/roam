@@ -21,7 +21,7 @@ void main(){ gl_FragColor=vec4(1.); }
 #else
 varying vec3 vW,vN; varying vec4 vA,vB;
 ` + LIGHT + TRI + GRASSCOL + /* glsl */`
-uniform float uRunoff,uDry;
+uniform float uRunoff,uDry,uLevel;
 // The noise sheet laid at s metres without its repeats being seen: it is shifted by another amount in each of many irregular
 // patches, one passing into the next.
 vec4 loose(vec2 p,float s){ vec2 q=p/s, dx=dFdx(q), dy=dFdy(q); float k=texture2D(uNoise,mat2(.79,.61,-.61,.79)*q*.083+.19).r*22., i=floor(k), f=smoothstep(.15,.85,fract(k)); return mix(textureGrad(uNoise,q+sin(vec2(3.1,7.3)*i)*.5,dx,dy),textureGrad(uNoise,q+sin(vec2(3.1,7.3)*(i+1.))*.5,dx,dy),f); }
@@ -99,7 +99,7 @@ void main(){
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(glint(reflect(-V,N),max(sh,pud)),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
   /* far off the ground is too coarse to hold a stream's channel, and hides the water in it: there the bed itself is drawn as water */
-  float far=stream*(1.-uDry)*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(mix(vec3(0,1,0),normalize(vN),smoothstep(.96,.86,vN.y))+vec3((n2.r-.5)*.12,0.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
+  float far=stream*(1.-max(uDry,smoothstep(-1.2,-2.4,uLevel)))*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(mix(vec3(0,1,0),normalize(vN),smoothstep(.96,.86,vN.y))+vec3((n2.r-.5)*.12,0.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
   gl_FragColor=vec4(air(o,vW),0.);   // a nought kept with the colour marks the ground itself, for the shade in corners
 }
 #endif`;
