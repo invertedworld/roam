@@ -13,7 +13,7 @@ void main(){ vec3 p=position+uTile; float hw=flow.w; vRise=0.; if(hw>0.){ p.y+=u
     /* the level that has been set: the smallest streams take only part of it. As a stream rises its water spreads to either side, and a large river's over the whole of its plain, until the ground stops it */
     vRise=uSheet>.5?0.:min(uLevel,2.)*min(1.,.3+.3*hw); p.y+=vRise; if(hw<40.&&vRise>0.) p.xz+=vec2(-flow.y,flow.x)*side_*vRise*5.; } else p.y-=.1*(1.-smoothstep(0.,.3,uRunoff+hw*-.2)); float d=distance(p,uCam); vW=p; vF=flow; vA=side_; vCh=foam; vClear=max(clear_,0.); vSunk=uSheet>.5||uSea.z<.5?-1.:uSea.x+uSea.y*p.x+.3-p.y; vec4 q=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*q; gl_Position.z-=.00002*d*gl_Position.w*step(60.,d)*(1.-uSheet); vClip=gl_Position.w; }`;
 const FS = /* glsl */`
-varying vec3 vW; varying vec4 vF; varying float vA,vClip,vCh,vClear,vRise,vSunk; uniform sampler2D uScene,uDepth,uSurf; uniform vec2 uRes,uNF; uniform mat4 uProj,uView; uniform float uFlood,uRunoff,uSilt;
+varying vec3 vW; varying vec4 vF; varying float vA,vClip,vCh,vClear,vRise,vSunk; uniform float uSheet,uLevel; uniform sampler2D uScene,uDepth,uSurf; uniform vec2 uRes,uNF; uniform mat4 uProj,uView; uniform float uFlood,uRunoff,uSilt;
 ` + LIGHT + DIVE + /* glsl */`
 float lin(float z){ return uNF.x*uNF.y/(uNF.y-z*(uNF.y-uNF.x)); }
 #define STONES 24
@@ -25,7 +25,7 @@ vec4 carry(vec2 p,vec2 v,float tile,float rate){ return carried(p,v,tile,rate,0.
 float sh_(vec3 w){ return cloudShade(w)*shadowAt(w,vec3(0,1,0)); }
 void main(){
   if(vSunk>0.) discard;   /* where the flood lies over it a stream or a lake has no surface of its own */
-  bool rill=vF.w<0., lake=vF.w>40., below=diveAt(gl_FragCoord.xy/uRes)>0.; if(below&&(rill||uCam.y>vW.y+.4)) discard; if(lake&&vCh<.5+.16*texture2D(uNoise,vW.xz*.043).r-.32*smoothstep(0.,.8,vRise)) discard;   /* the edge of a lake's surface lies on its bank, or over its outflow */
+  bool rill=vF.w<0., lake=vF.w>40., below=diveAt(gl_FragCoord.xy/uRes)>0.; if(below&&(rill||!lake&&uCam.y>vW.y+.4)) discard; if(lake&&uDive.w>.5){ bool over=uCam.y>uDive.x; if(over?below:!below&&distance(uCam,vW)<40.) discard; } if(lake&&vCh<.5+.16*texture2D(uNoise,vW.xz*.043).r-.32*smoothstep(0.,.8,vRise)) discard;   /* the edge of a lake's surface lies on its bank, or over its outflow */
   float hw=rill?.3:vF.w; vec2 uv=gl_FragCoord.xy/uRes; float bed=lin(texture2D(uDepth,uv).x); if(bed<vClip-.02-vClip*.0006*step(60.,vClip)-(lake?vClip*vClip*4e-7:0.)) discard;
   vec3 V=uCam-vW; float D=length(V); V/=D; float deep=max(bed-vClip,0.)*abs(V.y)*(D/vClip); vec2 p=vW.xz, f=lake?uWind.xy:normalize(vF.xy), side=vec2(-f.y,f.x); float fall=lake||rill?0.:smoothstep(.55,1.5,vF.z), sl=lake?0.:min(max(vF.z,0.),.3), near=1.-smoothstep(28.,42.,D), off=lake?0.:min(abs(vA)*1.25,1.);
   float v=lake?.05+.05*uWind.z:clamp(.1+2.*sqrt(sl)+.03*min(hw,4.)+uFlood*.8,.14,2.6)*(1.-.75*off*off), shoal=lake?0.:(1.-smoothstep(.04,.4,deep))*smoothstep(.0,.03,deep);
@@ -59,7 +59,7 @@ void main(){
   }
   // the bed, through the moving surface
   vec2 vn=(uView*vec4(N.x,0.,N.z,0.)).xy, ref=uv+vn*vec2(1.,1.4)*.11*min(deep*3.,1.)/(1.+D*.16); float b2=lin(texture2D(uDepth,ref).x); if(b2<vClip){ ref=uv; b2=bed; } float th=max(b2-vClip,0.)*(D/vClip); vec3 under=texture2D(uScene,ref).rgb;
-  float sh=shadowAt(vW,vec3(0,1,0))*cloudShade(vW); vec3 light=uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.); vec3 ext=mix(vec3(1.3,1.02,1.4),vec3(.64,.4,.42),vClear)+vec3(.68,1.28,1.62)*uSilt*(lake?.35:2.4)*(1.-.6*vClear), tint=mix(mix(lake?vec3(.016,.032,.026):vec3(.026,.034,.017),vec3(.012,.025,.022),vClear),vec3(.075,.046,.02),uSilt*(lake?.2:1.)); vec3 x=exp(-ext*min(th+deep*1.27,12.));
+  float sh=shadowAt(vW,vec3(0,1,0))*cloudShade(vW); vec3 light=uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.); vec3 ext=mix(vec3(1.3,1.02,1.4),vec3(.64,.4,.42),vClear)+vec3(.68,1.28,1.62)*uSilt*(lake?.35:2.4)*(1.-.6*vClear), tint=mix(mix(lake?vec3(.016,.032,.026):vec3(.026,.034,.017),vec3(.012,.025,.022),vClear),vec3(.075,.046,.02),uSilt*(lake?.2:1.)); float thin=uSheet>.5?1./(1.+max(uLevel-1.,0.)):1.; vec3 x=exp(-ext*min((th+deep*1.27)*thin,12.));
   if(D<45.&&!rill){ float ca=1.-abs(a.x*.8+b.y*1.2+e.x*.7+dot(sn,f)*.5); ca=pow(clamp(ca,0.,1.),9.); under*=1.+(ca*1.5-.4)*sh*uSun.y*(1.-uSilt)*exp(-deep*mix(1.1,.55,vClear))*smoothstep(.02,.12,deep)*near; } vec3 c=under*x+light*tint*(1.-x)*(.7+.6*a.z);
   // the sky, and whatever stands on the banks
   vec3 R=reflect(-V,N); R.y=abs(R.y)+.01; vec3 s=skyAt(R,1.2+rough*1.6); float hit=0.; vec3 m=vec3(0); float far=uWQ<.5?0.:lake?3000.:160.; if(D<far){ float st=.25+D*.012; vec3 q=vW; for(int i=0;i<22;i++){ q+=R*st; st*=1.22; vec4 e=uProj*uView*vec4(q,1.); if(e.w<.1) break; vec2 w=e.xy/e.w*.5+.5; if(w.y<0.||w.y>1.||w.x<-.6||w.x>1.6) break; w.x=clamp(w.x,.002,.998);   /* beyond the sides of the picture its last column stands for what cannot be seen */ float z=lin(texture2D(uDepth,w).x), dz=e.w-z; if(dz>0.&&dz<st*2.2+.3){ m=texture2D(uScene,w).rgb; float a=smoothstep(0.,.08,w.y)*smoothstep(0.,.08,1.-w.y); hit=a*(1.-smoothstep(far*.7,far,D)); break; } } } s=mix(s,m,hit);

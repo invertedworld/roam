@@ -16,7 +16,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)], deal = (bag, all) => 
 const yawOf = (x, z) => Math.atan2(-x, -z);                // the bearing whose forward direction is (x, z)
 
 /* o: { me, ground, pool, dec (the sun's declination in each season), allowed(), arrive(place) (resolves once the land there is made), place(), setHour(h), setWeather(k),
-   paused(), setPaused(on), onChange(on) } */
+   paused(), setPaused(on), onChange(on), water(normal) (the usual level while the scenes run, then the player's own again, unless the usual one is to be kept) } */
 export function createAttract(o) {
   const el = document.createElement('canvas'); el.id = 'attract'; document.body.append(el); const g = el.getContext('2d');
   const kinds = [], seas = [], skies = {}; let on = false, force = null, last = performance.now(), saved = null, wasPaused = false, shot = null, queue = Promise.resolve(), leaving = false, grab = null, prev = null, ahead = false, cutting = false, before = {};
@@ -140,7 +140,7 @@ export function createAttract(o) {
 
   function next() {
     return later(() => !on || leaving ? null : cut(async () => {
-      const s = await plan(), sea = s.season || deal(seas, Object.keys(SKIES)), sky = s.sky || deal(skies[sea] ||= [], SKIES[sea]); shot = null; await heights(s).catch(e => console.warn('attract heights', e)); pose(s, 0, 0); s.t = 0;
+      o.water(true); const s = await plan(), sea = s.season || deal(seas, Object.keys(SKIES)), sky = s.sky || deal(skies[sea] ||= [], SKIES[sea]); shot = null; await heights(s).catch(e => console.warn('attract heights', e)); pose(s, 0, 0); s.t = 0;
       await o.arrive({ ...o.place(), x: o.me.x, y: o.me.y, z: o.me.z, yaw: o.me.yaw, pitch: o.me.pitch, fly: true, hour: pick(sky[1]), season: sea });
       if (!on || leaving) return; o.setWeather(sky[0]); shot = s; ahead = false;
     }));
@@ -150,7 +150,7 @@ export function createAttract(o) {
   }
   function stop() {
     if (!on || leaving) return; leaving = true;
-    later(() => cut(async () => { shot = null; await o.arrive(saved); o.me.zoom = 1; o.setPaused(wasPaused); document.body.classList.remove('attract'); }).then(() => { on = false; leaving = false; last = performance.now(); o.onChange?.(false); }));
+    later(() => cut(async () => { shot = null; o.water(false); await o.arrive(saved); o.me.zoom = 1; o.setPaused(wasPaused); document.body.classList.remove('attract'); }).then(() => { on = false; leaving = false; last = performance.now(); o.onChange?.(false); }));
   }
   function step(dt) {
     /* the shot's own clock slows to a stop over its last moments, so that the camera comes to rest before the picture is held */
@@ -163,7 +163,7 @@ export function createAttract(o) {
   // Space instead leaves the camera where it is, flying, in the scene's own hour and weather
   function stay() {
     if (!on || leaving) return; if (!shot || cutting) return stop(); shot = null; const me = o.me; me.zoom = 1; me.fly = true; me.vx = me.vy = me.vz = 0; el.style.transition = 'none'; el.style.opacity = 0;
-    o.setPaused(wasPaused); document.body.classList.remove('attract'); on = false; last = performance.now(); o.onChange?.(false); o.took?.();
+    o.water(false, true); o.setPaused(wasPaused); document.body.classList.remove('attract'); on = false; last = performance.now(); o.onChange?.(false); o.took?.();
   }
   const end = e => { if (!on) return false; if (!leaving) { if (e.code === 'Space') stay(); else stop(); } e.preventDefault?.(); e.stopImmediatePropagation(); return true; };
   addEventListener('keydown', e => { last = performance.now(); if (end(e)) return; if (e.code === 'Tab' && e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey && o.allowed(true)) { e.preventDefault(); e.stopImmediatePropagation(); start(undefined, true); } }, true);
