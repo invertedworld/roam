@@ -38,6 +38,7 @@ There is no build step. Any static web server may be used:
 | `js/landscape.js` | Ground, streams, lakes, waterfalls and ground cover derived from the landform |
 | `js/ground.js`, `js/plants.js`, `js/blooms.js`, `js/trees.js` | Terrain, grass, plants, flowers and trees |
 | `js/water.js`, `js/water-surface.js` | Rivers, lakes, waterfalls and the wakes of ducks |
+| `js/under.js` | The view under water: haze, light, drifting specks and the water's edge |
 | `js/sky.js`, `js/weather.js` | Clouds, light and weather |
 | `js/birds.js`, `js/ducks.js`, `js/insects.js` | Birds, ducks and insects |
 | `js/sound.js`, `sounds/` | Sound, and the recordings it plays |

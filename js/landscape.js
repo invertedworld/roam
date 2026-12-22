@@ -164,7 +164,7 @@ export class Region {
     }
     if (lk > 0.02) { const s = sill(x, z) + 0.34 + 0.22 * gnoise(x / 7, z / 7, 244), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4; }
     // streams, gullies and the large rivers
-    let falls = 0, pool_ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
+    let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
     if (b) {
       let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0; const L = b[0];
       for (let k = 0; k < L.length; k++) {
@@ -181,7 +181,7 @@ export class Region {
         }
         {
           const dep = 0.1 + 0.3 * Math.pow(hw0, 0.7) + pool * (0.6 + 0.1 * hw0), outer = Math.max(0, -side), inner = Math.max(0, side), top = Math.max(h, level + 0.26 + 0.1 * hw0);
-          const under = lk > 0.5 && Math.abs(level - lv) < 0.3 && h < level;   /* on the bed of a lake a channel may be cut, but nothing is built up */
+          flowX = S[i + 4] - S[i]; flowZ = S[i + 5] - S[i + 1]; const under = lk > 0.5 && Math.abs(level - lv) < 0.3 && h < level;   /* on the bed of a lake a channel may be cut, but nothing is built up */
           if (q < 0) { const u = bd / hq, h0 = h; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); if (under) h = Math.min(h, h0); else if (gorge > 0.05) { const n = gnoise(x / 4.6, z / 4.6, 256) + 0.45 * gnoise(x / 1.7, z / 1.7, 257) * f(1.7) + 0.3 * gnoise(x / 24, z / 24, 258), up = smooth(0.13, 0.48, n) * (1 - smooth(0.02, 0.3, fall)); h -= 0.35 * fall; h += gorge * (1 - smooth(0.1, 0.5, pool)) * f(4.6) * (up * (dep + 0.16 + 0.35 * Math.max(0, n)) - 0.3 * (1 - up)); }   /* ribs of the bed stand through the rapids, with deeper channels between them */ wet = 1; gravel = (1 - fall) * (1 - 0.6 * gorge); rock = Math.max(rock, fall, 0.5 * gorge); }
           else if (!under) {
             const bw = (0.45 + 0.3 * hw0 + Math.min(top - level, 6) * 0.95) * (1 - 0.7 * outer) * (1 + 1.5 * inner) * (1 - gorge) + gorge * Math.min(lerp(0.6 + 0.36 * (top - level), 2 + 1.7 * (top - level), open), hw + 5 + 12 * gorge), t0 = smooth(0, bw, q), tiers = Math.max(1.5, (top - level) / 2.9), w0 = gorge > 0.02 ? block(2.5 * gnoise(x / 14, z / 14, 254), bk) * 0.45 + 0.35 * gnoise(x / 5, z / 5, 255) : 0, v = t0 * tiers + w0, e0 = Math.floor(v), t = gorge > 0.02 ? lerp(t0, clamp((e0 + smooth(0.45, 0.95, v - e0) - w0) / tiers, 0, 1), 0.9 * gorge * (1 - 0.9 * open) * smooth(0, 0.1, t0) * (1 - smooth(0.9, 1, t0)) * f(6)) : t0, keep = 1 - smooth(hw0 + 3, hw0 * 1.5 + 5, q);
@@ -215,7 +215,7 @@ export class Region {
       if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
     }
     o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
-    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.pool = pool_; return o;
+    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.pool = pool_; o.fx = flowX; o.fz = flowZ; return o;
   }
 }
 
@@ -314,7 +314,7 @@ export function water(x0, z0, size) {
   const side = new Float32Array(n * 4); for (let q = 0; q < n * 4; q++) side[q] = q & 1 ? 1 : -1;
   if (M.idx.length) {   // the strips stay in the list, for finding the water's level; only the sheets are drawn in their place
     const join = (a, b, T) => { const r = new T(a.length + b.length); r.set(a); r.set(b, a.length); return r; }, v = n * 4;
-    const all = join(pos, M.pos, Float32Array); return { pos: all, clear: rivers(clearOf(all)), flow: join(flow, M.flow, Float32Array), foam: join(foam, M.foam, Float32Array), side: join(side, M.side, Float32Array), falls: new Float32Array(falls), idx: join(idx, M.idx.map(q => q + v), Uint32Array), lo: Math.min(lo, M.lo), hi: Math.max(hi, M.hi), strips, still: pools.length ? still : null, margin: pools.length ? margin : null };
+    const all = join(pos, M.pos, Float32Array); return { pos: all, clear: rivers(clearOf(all)), flow: join(flow, M.flow, Float32Array), foam: join(foam, M.foam, Float32Array), side: join(side, M.side, Float32Array), falls: new Float32Array(falls), fine: v, idx: join(idx, M.idx.map(q => q + v), Uint32Array), lo: Math.min(lo, M.lo), hi: Math.max(hi, M.hi), strips, still: pools.length ? still : null, margin: pools.length ? margin : null };
   }
   return { pos, clear: rivers(clearOf(pos)), flow, foam, side, falls: new Float32Array(falls), idx, lo, hi, strips, still: pools.length ? still : null, margin: pools.length ? margin : null };
 }
@@ -386,7 +386,7 @@ export function trees(x0, z0) {
 
 // plants of the ground, drawn near the eye only
 export const PLANTS = ['bluebell', 'fern', 'bracken', 'bramble', 'parsley', 'buttercup', 'daisy', 'poppy', 'clover', 'foxglove', 'heather', 'bilberry', 'cotton', 'rush', 'reed', 'iris', 'garlic', 'stone', 'cobble', 'log', 'thistle', 'nettle', 'daffodil', 'snowdrop', 'dandelion',
-  'primrose', 'cowslip', 'anemone', 'marigold', 'campion', 'forgetmenot', 'orchid', 'trefoil', 'harebell', 'knapweed', 'scabious', 'willowherb', 'meadowsweet', 'cornflower', 'lily'];
+  'primrose', 'cowslip', 'anemone', 'marigold', 'campion', 'forgetmenot', 'orchid', 'trefoil', 'harebell', 'knapweed', 'scabious', 'willowherb', 'meadowsweet', 'cornflower', 'lily', 'crowfoot', 'ribbon', 'starwort', 'milfoil'];
 const PL = Object.fromEntries(PLANTS.map((s, i) => [s, i]));
 export const PLANT_TILE = 32, PLANT_N = 8;                // x, y, z, kind, scale, turn, tint, lean of the ground (packed)
 let PD = 1e9;                                             // the distance of the point last read from the middle of the nearest path
@@ -401,6 +401,14 @@ export function plants(x0, z0) {
     const r = hash(i, j, 322), k = hash(i, j, 323), o = R.at(x, z, O), w = o.wood, open = (1 - w) * (1 - o.moor), p = (l, s) => gnoise(x / l, z / l, s); let list = null, s = -1, sc = 0.75 + 0.5 * hash(i, j, 324);
     /* water lilies on still water in the lower country, in rafts over the shallows; they float, and keep the depth beneath them in place of a lean */
     if (o.q < 0.05 && o.area === 1e9 && o.rel < 130 && o.fall < 0.1) { const dep = o.level - o.h; if (dep > 0.3 && dep < 2.4 && r < 0.62 * smooth(0.02, 0.24, p(21, 273) + 0.35 * p(6, 274)) * smooth(0.3, 0.6, dep) * (1 - smooth(1.7, 2.4, dep))) { out.push(x - x0, o.level + 0.03, z - z0, PL.lily, 0.8 + 0.5 * hash(i, j, 324), hash(i, j, 326) * 6.2832, hash(i, j, 327), clamp(Math.round(dep / 2.5 * 254), 0, 254) * 256 + 127); continue; } }
+    /* plants of the bed, which stand or stream wholly under water: in running water crowfoot, ribbon weed and starwort, their
+       strands laid down the current; in pools and lakes water milfoil, upright. Each is no taller than the water it stands in, and keeps its depth as the lilies do */
+    if (o.q < 0.05 && o.area >= STREAM_A && o.fall < 0.05 && o.moor < 0.9) {
+      const dep = o.level - o.h, still = o.area === 1e9 || o.pool > 0.35, big = o.area >= 5e7 && o.area !== 1e9, r2 = hash(i, j, 396), bed = (l, q) => smooth(-0.02, 0.24, p(l, q) + 0.4 * p(l * 0.3, q + 7)); let w = -1, tall = 0;
+      if (dep > 0.22 && dep < 6) { if (still) { if (dep > 0.6 && r2 < 0.42 * bed(15, 276) * (1 - smooth(3.5, 6, dep))) { w = PL.milfoil; tall = 1.15; } else if (r2 > 0.93 && dep < 2.5) { w = PL.starwort; tall = 0.2; } }
+        else if (o.gorge < 0.5) { const c = 0.5 * bed(13, 277) * (1 - smooth(1.6, 2.6, dep)), b = (big ? 0.5 : 0.28) * bed(17, 278) * smooth(0.35, 0.7, dep), s = 0.22 * bed(7, 279); if (r2 < c) { w = PL.crowfoot; tall = 0.42; } else if (r2 < c + b) { w = PL.ribbon; tall = 0.5; } else if (r2 < c + b + s) { w = PL.starwort; tall = 0.2; } } }
+      if (w >= 0) { const sc = Math.min((0.7 + 0.7 * hash(i, j, 324)) * (still ? 1 + 0.5 * smooth(1.2, 3, dep) : 1), 0.82 * dep / tall), way = still ? hash(i, j, 326) * 6.2832 : Math.atan2(o.fx, o.fz) + 0.5 * (hash(i, j, 326) - 0.5); if (sc > 0.28) { out.push(x - x0, o.h - 0.02, z - z0, w, sc, (way + 6.2832) % 6.2832, hash(i, j, 327), 127 * 256 + 127); continue; } }
+    }
     if (o.q < 0.05) {
       if (o.area >= STREAM_A) {
         const dep = o.level - o.h; if (o.fall > 0.1) { /* nothing lies on a fall */ } else if (dep < 1.6 && r < (o.sw < 3 ? 0.2 : 0.05 + 0.2 * o.gorge) * (1 - 0.8 * o.pool)) { s = PL.stone; sc = (0.3 + 1.1 * k * k) * Math.min(1, 0.45 + o.sw * 0.35); } else if (r > 0.45 && o.gorge < 0.1 && dep < 0.4 && o.sw > 2 && p(14, 330) > 0.1 && o.q > -2) s = PL.reed;
