@@ -43,6 +43,7 @@ function streamLevel(t, x, z, level) {
   valley(x, z); return level + V.h - spline(t.h, GN, clamp(fx / CELL + MARGIN, 1, GN - 3), clamp(fz / CELL + MARGIN, 1, GN - 3));
 }
 
+const RIM = [];   // the pieces of stream whose bed or bank a point lies in: piece, place along it, distance from its middle
 const SURF = { level: 0, i: 0, pool: 0 }, BROKEN = { part: 0, by: 0 }, NEAR = { i: 0, t: 0 };
 const ragged = (g, hw, area) => area > 5e7 ? 0 : Math.max(smooth(0, 0.25, g), smooth(0.9, 1.8, hw));   // how far the lips of a stream's falls run aslant
 
@@ -93,6 +94,8 @@ export class Region {
     const S = this.S, C = this.chain ||= this.link(); let best = 1e9; const n = i / SEG, look = q => { const e = q * SEG, ex = S[e + 4] - S[e], ez = S[e + 5] - S[e + 1], t = clamp(((x - S[e]) * ex + (z - S[e + 1]) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), hw = lerp(S[e + 3], S[e + 7], t), d = (Math.hypot(x - S[e] - ex * t, z - S[e + 1] - ez * t) - hw) / (hw + 1); if (d < best) { best = d; NEAR.i = e; NEAR.t = t; } };
     look(n); for (const to of [C.next, C.prev]) for (let q = to[n], w = 0; q >= 0 && w < reach; w += C.len[q], q = to[q]) look(q); return NEAR;
   }
+  // whether the stream comes from piece i to piece j within a certain distance
+  leads(i, j, reach) { const C = this.chain ||= this.link(); for (let q = C.next[i / SEG], w = 0, to = j / SEG; q >= 0 && w < reach; w += C.len[q], q = C.next[q]) if (q === to) return true; return false; }
   // which piece follows which: each runs on into the one that begins where it ends, and comes from the largest that ends where it begins
   link() {
     const S = this.S, n = S.length / SEG, len = new Float64Array(n), next = new Int32Array(n).fill(-1), prev = new Int32Array(n).fill(-1), from = new Map(), into = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20);
@@ -166,10 +169,10 @@ export class Region {
     // streams, gullies and the large rivers
     let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
     if (b) {
-      let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0; const L = b[0];
+      let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0, rims = 0; const L = b[0];
       for (let k = 0; k < L.length; k++) {
         const i = L[k], ax = S[i], az = S[i + 1], ex = S[i + 4] - ax, ez = S[i + 5] - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), t = clamp(t0, 0, 1);
-        const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A && (t0 > -0.05 || d < hw)) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + (1.5 + 7 * lerp(S[i + 10], S[i + 11], t)) * Math.max(0, d - hw)); if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
+        const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A && (t0 > -0.05 || d < hw)) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + (1.5 + 7 * lerp(S[i + 10], S[i + 11], t)) * Math.max(0, d - hw)); if (c <= 2 && S[i + 9] >= STREAM_A && S[i + 9] < 5e7 && d < 1.4 * hw + 2.2 && t0 >= 0 && t0 <= 1) { RIM[rims++] = i; RIM[rims++] = t; RIM[rims++] = d; } if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
       }
       if (bi >= 0) {
         const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
@@ -199,6 +202,12 @@ export class Region {
       // (each piece of stream counts only beside and below itself, never up the slope behind where it begins: the pool at the
       //  foot of a fall would otherwise cut the ground away from either side of the stream above it, and leave that on a ridge)
       if (q > 0 && cap < h) h = cap;                        // no bank is steeper than earth will stand, nor the point of land between two streams
+      /* a stream keeps a bed and a rim of rock of its own where a lower one runs close beside it, or comes in beneath it, and would have cut them away; but the water just below, at the foot of its own fall, is let be */
+      for (let k = 0; k < rims; k += 3) {
+        const i = RIM[k], t = RIM[k + 1], d = RIM[k + 2]; if (i === bi) continue; if (Math.max(S[i + 2], S[i + 6]) - h < 1) continue; const hw = lerp(S[i + 3], S[i + 7], t); if (this.leads(i, bi, 14 + 3 * hw)) continue; const rag = ragged(lerp(S[i + 10], S[i + 11], t), hw, S[i + 9]); let lv = lerp(S[i + 2], S[i + 6], t);
+        if (rag > 0.02) { this.breaks(x, z, rag * Math.min(1, 0.25 + hw / 5)); lv = Math.min(lv, this.surf(x, z, i, t, rag, d / hw).level); } const out = d - hw, f = out < 0 ? lv - (0.1 + 0.3 * Math.pow(hw, 0.7)) * Math.pow(1 - d * d / (hw * hw), 0.75) : lv + 0.2 * smooth(0, 0.3, out) - 6 * Math.max(0, out - 0.6 - 0.4 * hw - 0.4 * c);
+        if (f > h + 0.8) { h = f; q = out < 0 ? out : Math.max(0.05, out); sw = hw; level = lv; area = S[i + 9]; rock = 1; gravel = bare = 0; wall = Math.max(wall, out > 0 ? 1 : 0); }
+      }
       if (b[1].length && q > -0.2) {
         let pd = 1e9, pi = -1; for (const i of b[1]) {
           const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), d = Math.hypot(x - ax - ex * t, z - az - ez * t) / P[i + 4]; if (d < pd) { pd = d; pi = i; }
