@@ -138,7 +138,7 @@ export function rock(seed, detail, flat_ = 0.7) {         // a boulder: a ball c
   const g = new THREE.IcosahedronGeometry(1, detail), R = rng(seed), cut = Array.from({ length: 15 }, () => { const a = R() * 6.28, y = R() * 2 - 1, s = Math.sqrt(1 - y * y); return [Math.cos(a) * s, y, Math.sin(a) * s, 0.5 + 0.34 * R()]; }), M = new Mesh3(), p = g.attributes.position, map = new Map(), V = [];
   for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); for (const [a, b, c, d] of cut) { const e = x * a + y * b + z * c - d; if (e > 0) { x -= a * e * 0.92; y -= b * e * 0.92; z -= c * e * 0.92; } } const s = 1 + 0.09 * gnoise(x * 2.3 + seed, y * 2.3 + z * 1.7, 410) + 0.035 * gnoise(x * 6 + z * 3, y * 6 + seed, 411); V.push([x * s * 1.15, y * s * flat_ + 0.22, z * s]); }
   const key = v => v.map(e => Math.round(e * 500)).join(), N = new Map(); for (let i = 0; i < V.length; i += 3) { const [a, b, c] = [V[i], V[i + 1], V[i + 2]], u = b.map((e, k) => e - a[k]), w = c.map((e, k) => e - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; for (const v of [a, b, c]) { const e = N.get(key(v)) || [0, 0, 0]; n.forEach((q, k) => e[k] += q); N.set(key(v), e); } }
-  for (const v of V) { const n = N.get(key(v)), l = Math.hypot(...n) + 1e-9; M.i.push(M.v(v, n.map(e => e / l), v[0], v[2], [2, 0, 0, v[1]], [0.3, 0.28, 0.245, clamp(0.45 + v[1] * 0.8, 0.35, 1)])); } return M.geo();
+  for (const v of V) { const n = N.get(key(v)), l = Math.hypot(...n) + 1e-9; M.i.push(M.v(v, n.map(e => e / l), v[0], v[2], [2, 0, 0, v[1]], [0.19, 0.18, 0.162, clamp(0.45 + v[1] * 0.8, 0.35, 1)])); } return M.geo();
 }
 
 export const SURF = TRI + /* glsl */`

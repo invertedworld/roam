@@ -413,15 +413,16 @@ export function plants(x0, z0) {
         if (clear < 1) for (const e of more) if (SPREAD.has(e[0])) e[1] *= clear; let u = 0; for (const e of more) u += e[1]; if (hash(i, j, 394) < Math.min(0.9, u)) { s = choose(hash(i, j, 395), more); sc = (0.75 + 0.5 * hash(i, j, 324)) * (TALLER[s] || 1); }
       }
     }
-    if (s === PL.stone && sc > 0.4) for (const [a, b] of [[0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) if (s >= 0 && Math.abs(R.at(x + a, z + b, LAY).h - o.h) > 0.95) s = -1;
-    if (s >= 0) { const c = v => clamp(Math.round((v + 1) * 127), 0, 254); out.push(x - x0, o.h, z - z0, s, sc, hash(i, j, 326) * 6.2832, hash(i, j, 327), c(-V.gx) * 256 + c(-V.gz)); }
+    /* a stone lies to the slope directly beneath it, which on a cliff or a scree is not that of the hillside; none stays where it would roll away */
+    let lx = V.gx, lz = V.gz; if ((s === PL.stone || s === PL.cobble) && (o.slope > 0.2 || o.crag > 0.02 || o.foot > 0.02 || o.gorge > 0.02)) { const e = 0.45, h = o.h, a = R.at(x + e, z, LAY).h, b = R.at(x - e, z, LAY).h, u = R.at(x, z + e, LAY).h, w = R.at(x, z - e, LAY).h; lx = (a - b) / (2 * e); lz = (u - w) / (2 * e); if (Math.hypot(lx, lz) > 1.25 || Math.max(Math.abs(a + b - 2 * h), Math.abs(u + w - 2 * h)) > 0.4) s = -1; }
+    if (s >= 0) { const c = v => clamp(Math.round((v + 1) * 127), 0, 254); out.push(x - x0, o.h, z - z0, s, sc, hash(i, j, 326) * 6.2832, hash(i, j, 327), s === PL.stone || s === PL.cobble ? c(-lx / 2) * 256 + c(-lz / 2) : c(-V.gx) * 256 + c(-V.gz)); }   /* (the lean of a stone is kept at half its size, to hold the steeper slopes) */
   }
   // ferns, rushes and stones close in over a stream's source
   springs(x0, z0, PLANT_TILE, (sx, sz, level, dx, dz, n) => {
     for (let k = 0; k < 26; k++) {
       const a = (hash(n, k, 371) - 0.5) * 4.6, r = 0.35 + 1.7 * hash(n, k, 372), x = sx + (-dx * Math.cos(a) + dz * Math.sin(a)) * r, z = sz + (-dz * Math.cos(a) - dx * Math.sin(a)) * r; if (x < x0 || z < z0 || x >= x0 + PLANT_TILE || z >= z0 + PLANT_TILE) continue;
       const o = R.at(x, z, O), u = hash(n, k, 373), s = o.q < 0.1 ? PL.stone : o.moor > 0.5 ? (u < 0.45 ? PL.rush : u < 0.75 ? PL.heather : PL.stone) : u < 0.4 ? PL.fern : u < 0.72 ? PL.rush : u < 0.82 ? PL.iris : PL.stone, c = v => clamp(Math.round((v + 1) * 127), 0, 254);
-      out.push(x - x0, o.h, z - z0, s, (s === PL.stone ? 0.5 : 0.65) + 0.5 * hash(n, k, 374), hash(n, k, 375) * 6.2832, hash(n, k, 376), c(-V.gx) * 256 + c(-V.gz));
+      out.push(x - x0, o.h, z - z0, s, (s === PL.stone ? 0.5 : 0.65) + 0.5 * hash(n, k, 374), hash(n, k, 375) * 6.2832, hash(n, k, 376), s === PL.stone ? c(-V.gx / 2) * 256 + c(-V.gz / 2) : c(-V.gx) * 256 + c(-V.gz));
     }
   });
   return new Float32Array(out);
