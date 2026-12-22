@@ -21,7 +21,7 @@ void main(){ gl_FragColor=vec4(1.); }
 #else
 varying vec3 vW,vN; varying vec4 vA,vB;
 ` + LIGHT + TRI + GRASSCOL + /* glsl */`
-uniform float uRunoff;
+uniform float uRunoff,uDry;
 // The noise sheet laid at s metres without its repeats being seen: it is shifted by another amount in each of many irregular
 // patches, one passing into the next.
 vec4 loose(vec2 p,float s){ vec2 q=p/s, dx=dFdx(q), dy=dFdy(q); float k=texture2D(uNoise,mat2(.79,.61,-.61,.79)*q*.083+.19).r*22., i=floor(k), f=smoothstep(.15,.85,fract(k)); return mix(textureGrad(uNoise,q+sin(vec2(3.1,7.3)*i)*.5,dx,dy),textureGrad(uNoise,q+sin(vec2(3.1,7.3)*(i+1.))*.5,dx,dy),f); }
@@ -38,7 +38,8 @@ void leaf(inout vec3 c,inout vec2 b,vec2 q,float old,float k){ vec4 s=stones(q);
 void main(){
   vec2 p=vW.xz; float D=distance(vW,uCam); vec3 N=normalize(vN), V=normalize(uCam-vW); float near=1.-smoothstep(25.,70.,D), mid=1.-smoothstep(150.,500.,D);
   vec4 n1=loose(p,128.), n2=loose(mat2(.6,.8,-.8,.6)*p,16.3), n3=texture2D(uNoise,p/2.+.7); float fine=mix(.5,n3.b,near), e2=(n2.r-.5);
-  float wood=clamp(vA.x+(n2.g-.5)*.5*step(.02,vA.x),0.,1.), moor=vA.y, rock=vA.z, wet=vA.w, path=vB.x, grav=vB.y, stream=smoothstep(.3,.7,min(vB.y,vB.z)), bare=vB.z*(1.-stream), rough=vB.w;
+  vec3 face=normalize(cross(dFdx(vW),dFdy(vW))); face*=sign(face.y+1e-5);
+  float wood=clamp(vA.x+(n2.g-.5)*.5*step(.02,vA.x),0.,1.), moor=vA.y, wet=vA.w, path=vB.x, crumb=1.-smoothstep(.5,.72,normalize(vN).y), rock=max(max(vA.z,vB.y*crumb*.8*(1.-vB.z)),.75*smoothstep(.56,.42,min(normalize(vN).y,face.y+.06))), grav=vB.y*(1.-crumb), stream=smoothstep(.3,.7,min(vB.y,vB.z)), bare=vB.z*(1.-stream), rough=vB.w;
   float lush=clamp(.62-.4*rough+.35*wet+(n1.r-.5)*.3,0.,1.); vec3 c=grassCol(p,lush,clamp(moor,0.,1.),wood*.6); float gloss=.08, ao=1.; vec3 bump=vec3(0);
   c*=mix(1.,.72+.56*fine,near); c*=.86+.28*n2.r;
   // bracken and heather as they colour a hillside
@@ -62,7 +63,11 @@ void main(){
   if(grav>.01){ float g=smoothstep(.25,.55,grav+e2*.5+(fine-.5)*.15); vec3 gc=vec3(.2,.18,.15)*(.7+.6*n2.r); if(D<90.){ float k=1.-smoothstep(35.,90.,D); vec2 wp=p+(n3.rg-.5)*.16; vec4 s=stones(wp*10.+(n3.b-.5)*.35), t=stones(wp*2.9+3.+(n3.b-.5)*.3); float rs=(.3+.2*fract(s.y*7.7)), ds=length(s.zw)/rs, rt=.2+.26*fract(t.y*9.3), dt=length(t.zw*vec2(1.,1.25))/rt; float small=smoothstep(1.1,.8,ds)*smoothstep(.0,.1,s.x), large=step(.45,t.y)*smoothstep(1.06,.94,dt);
       vec3 grit=mix(vec3(.12,.1,.075),vec3(.2,.17,.125),n3.b)*(.7+.6*n3.g), sc=mix(vec3(.27,.245,.205),vec3(.11,.108,.105),fract(s.y*5.3))*(.8+.4*n3.b), tc=mix(vec3(.25,.23,.19),vec3(.125,.122,.115),fract(t.y*4.1))*(.65+.45*n3.g+.3*n3.b); gc=mix(gc,mix(mix(grit*.75,sc*(1.-.35*ds*ds),small),tc*(1.-.3*dt*dt*dt),large),k); bump.xz+=k*g*mix(s.zw*small*1.5,t.zw*large*2.2,large); } vec3 fr=mix(vec3(.155,.15,.138),vec3(.24,.23,.208),n1.r)*(.62+.9*n2.r*(.6+.8*n3.g)); fr=mix(fr,c,.55*smoothstep(.45,.6,n2.g)); gc=mix(gc,mix(vec3(.085,.088,.066)*(.6+.8*n2.r),fr,smoothstep(.0,.06,rock)),smoothstep(60.,170.,D)*.9); c=mix(c,gc,g); earth=max(earth,g); }
   // rock in its beds
-  if(rock>.01){ float r=smoothstep(.16,.5,rock+e2*.5+(fine-.5)*.15); vec3 rn=normalize(vN), rc=stone(vW,rn,mix(vec3(.135,.13,.122),vec3(.215,.205,.188),n1.r)); vec4 big=tri(vW*vec3(1.,2.1,1.),normalize(vN),.021); vec4 vast=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p/431.+vW.y*.0013), wide=texture2D(uNoise,mat2(.28,.96,-.96,.28)*p/97.+vW.y*.006); big=mix(big,vec4(wide.r*.6+vast.g*.4,wide.g*.5+vast.r*.5,big.ba),.35+.45*smoothstep(120.,600.,D)); rc*=.66+.75*smoothstep(.3,.62,big.r)*(.7+.6*big.g); rc=mix(rc,c*.8,smoothstep(.5,.62,big.g*.6+n2.g*.4)*smoothstep(.5,.85,vN.y)); c=mix(c,rc,r); bump+=r*mid*((rn-normalize(vN))*1.1+vec3(big.r-.5,0.,big.g-.5)*1.2); earth=max(earth,r*.6); gloss=mix(gloss,.2,r); }
+  if(rock>.01){ float r=smoothstep(.16,.5,rock+e2*.5+(fine-.5)*.15); vec3 vn0=normalize(vN), rn=normalize(mix(vn0,face,smoothstep(.12,.35,vn0.y-face.y)));   /* over the edge of a cliff a triangle hangs from level ground, whose slope is not its own */ bump+=r*(rn-vn0)*1.2; vec3 rn0=rn, rc=stone(vW,rn,mix(vec3(.135,.13,.122),vec3(.215,.205,.188),n1.r)); vec4 big=tri(vW*vec3(1.,2.1,1.),normalize(vN),.021); vec4 vast=texture2D(uNoise,mat2(.8,.6,-.6,.8)*p/431.+vW.y*.0013), wide=texture2D(uNoise,mat2(.28,.96,-.96,.28)*p/97.+vW.y*.006); big=mix(big,vec4(wide.r*.6+vast.g*.4,wide.g*.5+vast.r*.5,big.ba),.35+.45*smoothstep(120.,600.,D)); rc*=.66+.75*smoothstep(.3,.62,big.r)*(.7+.6*big.g); float sheer=1.-smoothstep(.4,.68,rn.y), jo=sheer*(1.-smoothstep(90.,260.,D)); if(sheer>.01){ float y=vW.y+dot(p,vec2(.055,-.034))+(n1.g-.5)*5., h=(abs(vN.x)>abs(vN.z)?p.y:p.x)+(n2.g-.5)*1.2;   /* a sheer face shows its beds, and close by the joints that part it into blocks */
+      float bk=sheer*(1.-.75*smoothstep(250.,1100.,D)), bd=texture2D(uNoise,vec2(y*.052,h*.0021)).r*.6+texture2D(uNoise,vec2(y*.19+.4,h*.006)).g*.4; rc*=mix(1.,.62+.8*smoothstep(.34,.66,bd),bk);
+      if(jo>.01){ float v=y*.62+(n3.g-.5)*.16*near, r=floor(v), a=fract(v), hr=h12(vec2(mod(r,512.),3.)), u=h*(.16+.2*hr)+hr*17.+(n3.b-.5)*.1*near, i=floor(u), b=fract(u), id=h12(vec2(mod(i,512.),mod(r,512.)+9.)), w=min(.02+D*.0007,.12);   /* beds of unequal length, each parted by its own joints */
+        float bed=1.-smoothstep(w*.5,w*1.6,min(a,1.-a)), jt=(1.-smoothstep(w*.25,w*.8,min(b,1.-b)))*step(.3,id); rc*=mix(1.,(1.-.42*bed*(.5+n2.b))*(1.-.4*jt)*(.84+.3*id),jo); bump.y+=jo*mid*(.35*(1.-smoothstep(.72,.98,a))-.25)*step(.35,hr); } }
+    rc=mix(rc,c*.8,smoothstep(.5,.62,big.g*.6+n2.g*.4)*smoothstep(.5,.85,vN.y)); c=mix(c,rc,r); bump+=r*mid*((rn-rn0)*1.1+vec3(big.r-.5,0.,big.g-.5)*1.2); earth=max(earth,r*.6); gloss=mix(gloss,.2,r); }
   if(near>0.){ float l=.18+.4*earth; vec2 q=p/2.+.7; float e=1./256.; vec2 g=vec2(texture2D(uNoise,q+vec2(e,0)).b-n3.b,texture2D(uNoise,q+vec2(0,e)).b-n3.b)*2.5; bump.xz-=g*l*near; }
   if(mid>0.){ vec2 q=p/16.+.31; float e=1./256., m=texture2D(uNoise,q).r; bump.xz-=vec2(texture2D(uNoise,q+vec2(e,0)).r-m,texture2D(uNoise,q+vec2(0,e)).r-m)*3.2*mid*(.35+rough*.3+moor*.5); }
   N=normalize(N+bump*.8);
@@ -80,7 +85,7 @@ void main(){
   float sh=shadowAt(vW,N)*cloudShade(vW), nl=max(dot(N,uSun),0.); ao*=1.-.25*wood*mid; vec3 o=c*(uSunCol*nl*sh+ambient(N)*skyLight(vW)*ao);
   vec3 H=normalize(V+uSun); float fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), sp=pow(max(dot(N,H),0.),mix(6.,700.,gloss*gloss)); o+=uSunCol*sh*sp*gloss*gloss*mix(.12,5.,pud)*fr*8.*step(0.,uSun.y); o+=skyAt(glint(reflect(-V,N),max(sh,pud)),mix(7.,1.,gloss))*fr*gloss*gloss*ao*.9;
   /* far off the ground is too coarse to hold a stream's channel, and hides the water in it: there the bed itself is drawn as water */
-  float far=stream*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(vec3((n2.r-.5)*.12,1.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
+  float far=stream*(1.-uDry)*smoothstep(150.,450.,D); if(far>.01){ vec3 W=normalize(vec3((n2.r-.5)*.12,1.,(n2.g-.5)*.12)); float F=.02+.98*pow(1.-max(dot(W,V),0.),5.); vec3 w=vec3(.022,.034,.024)*(uSunCol*sh*max(uSun.y,0.)*.35+skyAt(vec3(0,1,0),8.)); o=mix(o,mix(w,skyAt(reflect(-V,W),3.),F),far); }
   gl_FragColor=vec4(air(o,vW),0.);   // a nought kept with the colour marks the ground itself, for the shade in corners
 }
 #endif`;
