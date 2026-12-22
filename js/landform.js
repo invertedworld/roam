@@ -283,7 +283,7 @@ function falls(s, L, cells, main, live, gorge, wide) {
         const c = C[i], w = W[i]; if (i > i0 || !q) F.come[c] = w; if (i === i0 && q) last = F.come[c] - from; if (i < i1) { F.go[c] = i === i0 && q ? from : w; F.past[c] = last > 0 ? at[i] - at[i0] : 1e3; F.last[c] = last; F.next[c] = i1 < m ? at[i1] - at[i] : 1e3; }
       }
       if (i1 === m) break; const c = C[i1], far = q + 1 < site.length ? site[q + 1] : m, down = F.come[c] - (far < m ? L[C[far]] : end), k = hash(I + c % N, J + ((c / N) | 0), 271);
-      last = Math.min(down - 0.035 * (at[far] - at[i1]), Math.max(Math.min(12, 0.7 + 2.1 * wide(c)), Math.min(24, 4 + 6 * wide(c), 0.5 * down)) * (0.55 + 0.45 * hash(I + c % N, J + ((c / N) | 0), 272))); if (last < 0.45) last = 0; from = F.come[c] - last; i0 = i1; F.run[c] = k < 0.38 ? last * (0.7 + 0.8 * k) : 0.9 + 0.12 * last;
+      last = Math.min(down - 0.035 * (at[far] - at[i1]), Math.max(Math.min(12, 0.7 + 2.1 * wide(c)), Math.min(24, 4 + 6 * wide(c), 0.5 * down)) * (0.55 + 0.45 * hash(I + c % N, J + ((c / N) | 0), 272))); if (last < 0.45) last = 0; from = F.come[c] - last; i0 = i1; F.run[c] = k < 0.38 ? last * (0.8 + 0.8 * k) : 0.5 + 1.1 * Math.sqrt(last);   // a cascade goes down a slope; a fall is flung as far as its own speed takes it
     }
   }
   return F;
@@ -347,12 +347,12 @@ function finish(s, tx, tz) {
   const wind = (x, z, g) => { const w = warp(x, z); if (g > 0) { w[0] += g * (7 * gnoise(x / 47, z / 47, 199) + 3 * gnoise(x / 23, z / 23, 200)); w[1] += g * (7 * gnoise(x / 47, z / 47, 201) + 3 * gnoise(x / 23, z / 23, 202)); } return sway(w[0], w[1]); };
   const curve = (ax, az, al, aw, mx, mz, bx, bz, bl, bw, A, K, still, ga = 0, gb = 0, cap = 1e9, c = -1) => {   // c: the point of the stream whose own piece this is, where there may be a fall; cap: the level at which the piece above ended; it gives back the level at which this one ends
     let pp = 0; if (ga + gb > 0.1) K = Math.max(K, Math.ceil(Math.hypot(bx - ax, bz - az) / 2.2));   // still: the level of a lake it enters, below which it does not go; a piece within the lake is level
-    let px, pz, pl, pw, pg; const run = Math.hypot(mx - ax, mz - az) + Math.hypot(bx - mx, bz - mz), drop = (al - bl) / (run + 1e-6), fall = A >= STREAM_A ? 1 : 0; const F = c >= 0 ? FL.come[c] - FL.go[c] : 0; if (F > 0.3) K = Math.max(K, Math.ceil(run / 0.6)); else if (fall && drop > 0.16) K = Math.max(K, Math.ceil(run / 1.6));
+    let px, pz, pl, pw, pg; const run = Math.hypot(mx - ax, mz - az) + Math.hypot(bx - mx, bz - mz), drop = (al - bl) / (run + 1e-6), fall = A >= STREAM_A ? 1 : 0; const F = c >= 0 ? FL.come[c] - FL.go[c] : 0; if (F > 0.3) K = Math.max(K, Math.ceil(run / 0.34)); else if (fall && drop > 0.16) K = Math.max(K, Math.ceil(run / 1.6));
     for (let i = 0; i <= K; i++) {
       const t = i / K, u = 1 - t; let x = u * u * ax + 2 * u * t * mx + t * t * bx, z = u * u * az + 2 * u * t * mz + t * t * bz;
       const g = lerp(ga, gb, t), w = unbend(...wind(x, z, g)), e = (t - 0.5) * run; let l = c < 0 || !fall ? lerp(al, bl, t) : t < 0.5 ? lerp(al, FL.come[c], 2 * t) : lerp(FL.go[c], bl, 2 * t - 1), pool = 0, lip = 0;
       if (c >= 0 && fall) {
-        if (F > 0.3) { const R = Math.max(1.3 / K, FL.run[c] / run) / 2; if (Math.abs(t - 0.5) < R) l = lerp(lerp(al, FL.come[c], 1 - 2 * R), lerp(FL.go[c], bl, 2 * R), smooth(0, 1, (t - 0.5 + R) / (2 * R))); }
+        if (F > 0.3) { const R = Math.max(1.3 / K, FL.run[c] / run) / 2; if (Math.abs(t - 0.5) < R) l = lerp(lerp(al, FL.come[c], 1 - 2 * R), lerp(FL.go[c], bl, 2 * R), ((t - 0.5 + R) / (2 * R)) ** 1.9);   /* the water bends over the lip and drops ever more steeply, as a thing thrown does */ }
         const past = F > 0.3 ? (t > 0.5 ? e - FL.run[c] * 0.4 : F && FL.past[c] < 900 ? 1e3 : 1e3) : FL.past[c] + e, H = F > 0.3 ? F : FL.last[c]; pool = smooth(-1, 4, past) * (1 - smooth(13, 30, past)) * smooth(0.7, 2.4, H); lip = 1 - smooth(1, 13, F > 0.3 ? Math.max(0, -e) + (t > 0.5 ? 1e3 : 0) : FL.next[c] - e);
       }
       l = Math.max(still ?? -1e9, Math.min(l, i ? pl : cap)); pool *= Math.max(g, 0.45); const hw = lerp(aw, bw, t) * (1 + 0.55 * pool - 0.3 * g * lip) * (1 + g * (0.36 * gnoise(w[0] / 41, w[1] / 41, 192) + 0.2 * gnoise(w[0] / 13, w[1] / 13, 193)));

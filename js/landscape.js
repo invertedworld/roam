@@ -43,7 +43,7 @@ function streamLevel(t, x, z, level) {
   valley(x, z); return level + V.h - spline(t.h, GN, clamp(fx / CELL + MARGIN, 1, GN - 3), clamp(fz / CELL + MARGIN, 1, GN - 3));
 }
 
-const SURF = { level: 0, i: 0, pool: 0 };
+const SURF = { level: 0, i: 0, pool: 0 }, BROKEN = { part: 0, by: 0 }, NEAR = { i: 0, t: 0 };
 const ragged = (g, hw, area) => area > 5e7 ? 0 : Math.max(smooth(0, 0.25, g), smooth(0.9, 1.8, hw));   // how far the lips of a stream's falls run aslant
 
 /* ---------- a region: the streams and paths near a piece of ground, sorted into bins ---------- */
@@ -72,23 +72,35 @@ export class Region {
      course a little way above or below, by an amount that varies from place to place, so that the lip of a fall runs in
      curves and points, and part of it breaks down over a slope. The bed and the drawn water both take their level from here.
      i the piece of stream the point lies by, k how strongly; gives the level, the fall and the pool there in SURF. */
-  surf(x, z, i, k, b) {
-    const S = this.S, l = Math.hypot(S[i + 4] - S[i], S[i + 5] - S[i + 1]) + 1e-6; return this.lipAt(x, z, (S[i + 4] - S[i]) / l, (S[i + 5] - S[i + 1]) / l, k * Math.min(1, 0.25 + lerp(S[i + 3], S[i + 7], 0.5) / 5), b[0], k * (0.55 + 0.5 * Math.min(this.cell, 2)));   /* the rock stands a little way back behind the falling water */
+  surf(x, z, i, t, k, v) {
+    const S = this.S, hw = lerp(S[i + 3], S[i + 7], t); return this.level(i, t, this.lip(x, z, k * Math.min(1, 0.25 + hw / 5), v * v < 1 ? (1 - v * v) * hw : 0) + k * (0.55 + 0.5 * Math.min(this.cell, 2)), true);   /* the rock stands a little way back behind the falling water */
   }
-  lipAt(x, z, dx, dz, k, L, back = 0) {
-    if (k <= 0.01) return this.along(x + dx * back, z + dz * back, L);
-    const a = back + k * (5.2 * gnoise(x / 17, z / 17, 264) + 2.6 * gnoise(x / 7, z / 7, 265) + 0.8 * gnoise(x / 2.6, z / 2.6, 266)), one = this.along(x + dx * a, z + dz * a, L); if (!one) return null;
-    /* in places the rock has given way sooner: there a share of the drop is taken some way above the rest, and the lip dips to a ledge or a slope */
-    const part = 0.75 * smooth(-0.12, 0.42, gnoise(x / 8.5, z / 8.5, 267) + 0.3 * gnoise(x / 3.1, z / 3.1, 268)); if (part < 0.02) return one;
-    const lv = one.level, i = one.i, pool = one.pool, S = this.S, b = a + k * (4.2 + 4 * gnoise(x / 12, z / 12, 269)), two = this.along(x + dx * b, z + dz * b, L); two.level = lerp(lv, two.level, part); if (S[i + 2] - S[i + 6] > S[two.i + 2] - S[two.i + 6]) two.i = i; two.pool = pool; return two;
+  // how far along its course the level at a point is taken from; arc: how far the middle of the lip has been worn back beyond its ends, before the chance of the place
+  lip(x, z, k, arc) { return k < 0.01 ? 0 : k * (5.2 * gnoise(x / 17, z / 17, 264) + 2.6 * gnoise(x / 7, z / 7, 265) + 0.8 * gnoise(x / 2.6, z / 2.6, 266)) + Math.min(1, k * 1.6) * arc * clamp(0.62 + 0.75 * gnoise(x / 37, z / 37, 275), 0.12, 1.05); }
+  /* The level at a distance a along the course from a point t of piece i. In places the rock has given way sooner: there a share
+     of the drop is taken some way above the rest, and the lip dips to a ledge or a slope. */
+  level(i, t, a, broken) {
+    const S = this.S; this.walk(i, t, a); if (!broken) return SURF; const lv = SURF.level, one = SURF.i, pool = SURF.pool, part = BROKEN.part; if (part < 0.02) return SURF;
+    this.walk(i, t, a + BROKEN.by); SURF.level = lerp(lv, SURF.level, part); if (S[one + 2] - S[one + 6] > S[SURF.i + 2] - S[SURF.i + 6]) SURF.i = one; SURF.pool = pool; return SURF;
   }
-  // the level of the nearest stream's course at a point
-  along(px, pz, L) {
-    const S = this.S; let bd = 1e9, bi = -1, bt = 0;
-    for (const j of L) { if (S[j + 9] < STREAM_A) continue; const ax = S[j], az = S[j + 1], ex = S[j + 4] - ax, ez = S[j + 5] - az, t = clamp(((px - ax) * ex + (pz - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), u = px - ax - ex * t, v = pz - az - ez * t, d = Math.sqrt(u * u + v * v) - S[j + 3] - (S[j + 7] - S[j + 3]) * t; if (d < bd) { bd = d; bi = j; bt = t; } }
-    if (bi < 0) return null; SURF.level = lerp(S[bi + 2], S[bi + 6], bt); SURF.i = bi; SURF.pool = lerp(S[bi + 12], S[bi + 13], bt); return SURF;
+  breaks(x, z, k) { BROKEN.part = k < 0.01 ? 0 : 0.75 * smooth(-0.12, 0.42, gnoise(x / 8.5, z / 8.5, 267) + 0.3 * gnoise(x / 3.1, z / 3.1, 268)); BROKEN.by = BROKEN.part < 0.02 ? 0 : k * (4.2 + 4 * gnoise(x / 12, z / 12, 269)); }
+  walk(i, t, a) {
+    const S = this.S, C = this.chain ||= this.link(), n = i / SEG; let q = n, s = t * C.len[q] + a; while (s > C.len[q] && C.next[q] >= 0) { s -= C.len[q]; q = C.next[q]; } while (s < 0 && C.prev[q] >= 0) { q = C.prev[q]; s += C.len[q]; }
+    const e = q * SEG, u = clamp(s / C.len[q], 0, 1); SURF.level = lerp(S[e + 2], S[e + 6], u); SURF.i = e; SURF.pool = lerp(S[e + 12], S[e + 13], u);
   }
-  near(x, z) { const { bin, B } = this; return this.bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)]; }
+  // the point of the course nearest to (x, z), among those within reach of piece i: on the inside of a bend it is not the one straight across from it
+  beside(i, x, z, reach) {
+    const S = this.S, C = this.chain ||= this.link(); let best = 1e9; const n = i / SEG, look = q => { const e = q * SEG, ex = S[e + 4] - S[e], ez = S[e + 5] - S[e + 1], t = clamp(((x - S[e]) * ex + (z - S[e + 1]) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), hw = lerp(S[e + 3], S[e + 7], t), d = (Math.hypot(x - S[e] - ex * t, z - S[e + 1] - ez * t) - hw) / (hw + 1); if (d < best) { best = d; NEAR.i = e; NEAR.t = t; } };
+    look(n); for (const to of [C.next, C.prev]) for (let q = to[n], w = 0; q >= 0 && w < reach; w += C.len[q], q = to[q]) look(q); return NEAR;
+  }
+  // which piece follows which: each runs on into the one that begins where it ends, and comes from the largest that ends where it begins
+  link() {
+    const S = this.S, n = S.length / SEG, len = new Float64Array(n), next = new Int32Array(n).fill(-1), prev = new Int32Array(n).fill(-1), from = new Map(), into = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20);
+    for (let q = 0; q < n; q++) { const e = q * SEG; len[q] = Math.hypot(S[e + 4] - S[e], S[e + 5] - S[e + 1]) + 1e-6; if (S[e + 9] < STREAM_A || S[e + 9] > 5e7) continue; const a = key(S[e], S[e + 1]), b = key(S[e + 4], S[e + 5]), f = from.get(a), g = into.get(b); if (f === undefined || S[f * SEG + 9] < S[e + 9]) from.set(a, q); if (g === undefined || S[g * SEG + 9] < S[e + 9]) into.set(b, q); }
+    for (let q = 0; q < n; q++) { const e = q * SEG; if (S[e + 9] < STREAM_A || S[e + 9] > 5e7) continue; const f = from.get(key(S[e + 4], S[e + 5])), g = into.get(key(S[e], S[e + 1])); if (f !== undefined && f !== q) next[q] = f; if (g !== undefined && g !== q) prev[q] = g; }
+    return { len, next, prev };
+  }
+  find(s) { this.index ||= (() => { const m = new Map(), S = this.S; for (let e = 0; e < S.length; e += SEG) m.set(S[e] + ',' + S[e + 1] + ',' + S[e + 4], e); return m; })(); return this.index.get(s[0] + ',' + s[1] + ',' + s[4]) ?? -1; }
   /* The ground at a point. o.h its height; o.wood, moor, rock, wet, path, gravel, bare, rough what covers it, 0 to 1;
      o.crag the rock of a cliff or a gorge's wall, o.foot the fallen stone beneath a cliff, o.gorge how far the stream lies in a gorge;
      o.q the distance outside the nearest stream's edge (negative in the water), o.sw its half width, o.level its water. */
@@ -161,7 +173,7 @@ export class Region {
       }
       if (bi >= 0) {
         const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
-        sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; gorge = lerp(S[i + 10], S[i + 11], bt); let fi = i, pool = lerp(S[i + 12], S[i + 13], bt); const rag = ragged(gorge, hw0, area); if (rag > 0.02 && bd < hw0 * 1.6 + 6) { const e = this.surf(x, z, i, rag, b); level = e.level; fi = e.i; pool = e.pool; }
+        sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; gorge = lerp(S[i + 10], S[i + 11], bt); let fi = i, pool = lerp(S[i + 12], S[i + 13], bt); const rag = ragged(gorge, hw0, area); if (rag > 0.02 && bd < hw0 * 1.6 + 6) { this.breaks(x, z, rag * Math.min(1, 0.25 + hw0 / 5)); const e = this.surf(x, z, i, bt, rag, bd / hw0); level = e.level; fi = e.i; pool = e.pool; }
         const fall = smooth(0.7, 1.6, (S[fi + 2] - S[fi + 6]) / (Math.hypot(S[fi + 4] - S[fi], S[fi + 5] - S[fi + 1]) + 1e-6)); falls = fall; const edge = 1 + 0.16 * gnoise(x / (2 + hw0 * 0.5), z / (2 + hw0 * 0.5), 225), hq = hw * edge; q = bd - hq; let open = 0; if (q < 0) pool_ = pool; if (gorge > 0.02 && q > 0) q = Math.max(0.01, q + gorge * smooth(0, 1.5, q) * (2.6 * block(2.5 * gnoise(x / 11, z / 11, 252), bk) / 2.5 * f(11) + 1.2 * block(2 * gnoise(x / 4.1, z / 4.1, 253), bk) / 2 * f(4.1)));   /* the walls of a gorge stand forward and back */
         if (gorge > 0.02 && q > 0) {   /* neither bank is like the other, nor like itself for long: here sheer rock, there a broken slope, its edge now high and now low */
           const on = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * 0.5 + 0.5, reach = hw * 1.5 + 6 + 14 * gorge; open = gorge * smooth(-0.12, 0.3, gnoise(x / 47 + on * 37.3, z / 47 - on * 21.7, 260));
@@ -170,7 +182,7 @@ export class Region {
         {
           const dep = 0.1 + 0.3 * Math.pow(hw0, 0.7) + pool * (0.6 + 0.1 * hw0), outer = Math.max(0, -side), inner = Math.max(0, side), top = Math.max(h, level + 0.26 + 0.1 * hw0);
           const under = lk > 0.5 && Math.abs(level - lv) < 0.3 && h < level;   /* on the bed of a lake a channel may be cut, but nothing is built up */
-          if (q < 0) { const u = bd / hq, h0 = h; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); if (under) h = Math.min(h, h0); else if (gorge > 0.05) { const n = gnoise(x / 4.6, z / 4.6, 256) + 0.45 * gnoise(x / 1.7, z / 1.7, 257) * f(1.7) + 0.3 * gnoise(x / 24, z / 24, 258), up = smooth(0.13, 0.48, n) * (1 - smooth(0.02, 0.3, fall)); h -= 0.35 * fall; h += gorge * (1 - smooth(0.1, 0.5, pool)) * f(4.6) * (up * (dep + 0.16 + 0.35 * Math.max(0, n)) - 0.3 * (1 - up)); }   /* ribs of the bed stand through the rapids, with deeper channels between them */ gravel = (1 - fall) * (1 - 0.6 * gorge); rock = Math.max(rock, fall, 0.5 * gorge); }
+          if (q < 0) { const u = bd / hq, h0 = h; h = level - dep * Math.pow(1 - u * u, 0.75) * (1 + 0.25 * gnoise(x / (1 + hw0), z / (1 + hw0), 226)) * (1 - 0.4 * side * u); if (under) h = Math.min(h, h0); else if (gorge > 0.05) { const n = gnoise(x / 4.6, z / 4.6, 256) + 0.45 * gnoise(x / 1.7, z / 1.7, 257) * f(1.7) + 0.3 * gnoise(x / 24, z / 24, 258), up = smooth(0.13, 0.48, n) * (1 - smooth(0.02, 0.3, fall)); h -= 0.35 * fall; h += gorge * (1 - smooth(0.1, 0.5, pool)) * f(4.6) * (up * (dep + 0.16 + 0.35 * Math.max(0, n)) - 0.3 * (1 - up)); }   /* ribs of the bed stand through the rapids, with deeper channels between them */ wet = 1; gravel = (1 - fall) * (1 - 0.6 * gorge); rock = Math.max(rock, fall, 0.5 * gorge); }
           else if (!under) {
             const bw = (0.45 + 0.3 * hw0 + Math.min(top - level, 6) * 0.95) * (1 - 0.7 * outer) * (1 + 1.5 * inner) * (1 - gorge) + gorge * Math.min(lerp(0.6 + 0.36 * (top - level), 2 + 1.7 * (top - level), open), hw + 5 + 12 * gorge), t0 = smooth(0, bw, q), tiers = Math.max(1.5, (top - level) / 2.9), w0 = gorge > 0.02 ? block(2.5 * gnoise(x / 14, z / 14, 254), bk) * 0.45 + 0.35 * gnoise(x / 5, z / 5, 255) : 0, v = t0 * tiers + w0, e0 = Math.floor(v), t = gorge > 0.02 ? lerp(t0, clamp((e0 + smooth(0.45, 0.95, v - e0) - w0) / tiers, 0, 1), 0.9 * gorge * (1 - 0.9 * open) * smooth(0, 0.1, t0) * (1 - smooth(0.9, 1, t0)) * f(6)) : t0, keep = 1 - smooth(hw0 + 3, hw0 * 1.5 + 5, q);
             const bed = level + (top - level) * (inner > 0.15 ? t * t : t); h = q < bw ? bed : Math.max(h, lerp(h, level + 0.26 + 0.1 * hw0, keep));
@@ -246,13 +258,13 @@ export function ground(x0, z0, size) {
 /* ---------- water ---------- */
 /* The surface of a stream where it goes over falls with ragged lips: rows of points from bank to bank, close enough together
    to carry the curves, laid along each piece in place of its flat strip. */
-function sheet(R, s, a, b, x0, z0, M, step, ha, hb) {
+function sheet(R, me, s, a, b, x0, z0, M, step, ha, hb) {
   /* the number of points across a row is settled by the width at its place alone, so that where two pieces meet their rows are one and the same and no gap opens between them */
-  const wide = hw => hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15, across = hw => clamp(Math.ceil(2 * wide(hw)), 4, 26), l = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, rows = Math.max(1, Math.round(l / step)); let was = 0, wasN = 0;
+  const wide = hw => hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15, across = hw => clamp(Math.ceil(2 * wide(hw) / 0.85), 6, 32), l = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, rows = Math.max(1, Math.round(l / step)); let was = 0, wasN = 0;
   for (let j = 0; j <= rows; j++) {
     const t = j / rows, hw = lerp(ha, hb, t), n = across(j ? hb : ha), k = ragged(lerp(s[10], s[11], t), hw, s[9]) * Math.min(1, 0.25 + hw / 5), at = M.pos.length / 3; let tx = lerp(a[0], b[0], t), tz = lerp(a[1], b[1], t); const tl = Math.hypot(tx, tz) + 1e-6; tx /= tl; tz /= tl;
     for (let i = 0; i <= n; i++) {
-      const v = i / n * 2 - 1, w = wide(hw) * v, x = lerp(s[0], s[4], t) - tz * w, z = lerp(s[1], s[5], t) + tx * w, bin = R.near(x, z)?.[0] || [], L = d => R.lipAt(x + tx * d, z + tz * d, tx, tz, k, bin)?.level ?? lerp(s[2], s[6], t), y = L(0), u = L(-0.6), o = L(0.6), up = L(-2.4), sl = Math.max(0, u - y, y - o) / 0.6;   /* a point falls if the water drops either above it or below */
+      const v = i / n * 2 - 1, w = wide(hw) * v, x = lerp(s[0], s[4], t) - tz * w, z = lerp(s[1], s[5], t) + tx * w, u_ = w / hw, by = (R.breaks(x, z, k), R.lip(x, z, k, u_ * u_ < 1 ? (1 - u_ * u_) * hw : 0)), at_ = R.beside(me, x, z, 2 + 1.8 * hw), mi = at_.i, mt = at_.t, L = d => R.level(mi, mt, by + d, true).level, y = L(0), u = L(-0.6), o = L(0.6), up = L(-2.4), sl = Math.max(0, u - y, y - o) / 0.6;   /* a point falls if the water drops either above it or below */
       M.pos.push(x - x0, y, z - z0); M.flow.push(tx, tz, sl, hw); M.side.push(v); M.foam.push(Math.min(1.3, 0.2 * Math.max(0, u - y) + 0.45 * Math.max(0, up - y) + 0.6 * (s[10] + s[11]) / 2 * smooth(0.04, 0.2, sl))); M.lo = Math.min(M.lo, y); M.hi = Math.max(M.hi, y);
     }
     if (j) for (let p = 0, q = 0; p < wasN || q < n;) if (q === n || (p < wasN && (p + 1) / wasN <= (q + 1) / n)) { M.idx.push(was + p, was + p + 1, at + q); p++; } else { M.idx.push(at + q, was + p, at + q + 1); q++; }
@@ -281,7 +293,7 @@ export function water(x0, z0, size) {
   // the pieces near a drop, where the water is wide enough for its lip to be seen, are drawn as sheets
   const M = { pos: [], flow: [], side: [], foam: [], idx: [], lo: 1e9, hi: -1e9 }, fine = new Set(), dir = (s, e) => { const v = ends.get(key(s[e], s[e + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, sl = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, ux = (s[4] - s[0]) / sl, uz = (s[5] - s[1]) / sl; return (v[0] * ux + v[1] * uz) / l > 0.5 ? [v[0] / l, v[1] / l] : [ux, uz]; };
   const HW = new Map(); for (const s of list) for (const e of [0, 4]) { const k = key(s[e], s[e + 1]); HW.set(k, Math.max(HW.get(k) || 0, s[e + 3])); }
-  for (const s of list) { if (s[9] < STREAM_A || ragged(Math.min(s[10], s[11]), Math.min(s[3], s[7]), s[9]) < 0.02) continue; const a = dir(s, 0), b = dir(s, 4); let lo = 1e9, hi = -1e9; for (const d of [-13, -8, -4, 0, 4, 8, 13]) { const x = (s[0] + s[4]) / 2 + a[0] * d, z = (s[1] + s[5]) / 2 + a[1] * d, y = R.lipAt(x, z, 1, 0, 0, R.near(x, z)?.[0] || [])?.level; if (y !== undefined) { lo = Math.min(lo, y); hi = Math.max(hi, y); } } if (hi - lo < 0.1) continue; fine.add(s); sheet(R, s, a, b, x0, z0, M, hi - lo > 1 ? 0.6 : 1.1, HW.get(key(s[0], s[1])), HW.get(key(s[4], s[5]))); }
+  for (const s of list) { if (s[9] < STREAM_A || ragged(Math.min(s[10], s[11]), Math.min(s[3], s[7]), s[9]) < 0.02) continue; const a = dir(s, 0), b = dir(s, 4); const me = R.find(s); if (me < 0) continue; let lo = 1e9, hi = -1e9; for (const d of [-14, -10, -6, -3, 0, 3, 6, 10, 14]) { const y = R.level(me, 0.5, d).level; lo = Math.min(lo, y); hi = Math.max(hi, y); } if (hi - lo < 0.1) continue; fine.add(s); sheet(R, me, s, a, b, x0, z0, M, hi - lo > 1 ? 0.45 : 1.2, HW.get(key(s[0], s[1])), HW.get(key(s[4], s[5]))); }
   const strips = list.length, n = strips + pools.length, pos = new Float32Array(n * 12), flow = new Float32Array(n * 16), foam = new Float32Array(n * 4), idx = new Uint32Array(n * 6); let lo = 1e9, hi = -1e9;
   list.forEach((s, i) => {
     let y0 = 0; for (let e = 0; e < 2; e++) {
