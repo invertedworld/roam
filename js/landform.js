@@ -340,7 +340,7 @@ function finish(s, tx, tz) {
 
   const FL = falls(s, L, cells, main, live, gorge, wide);
   const inTile = (x, z) => x >= tx * TILE && x < (tx + 1) * TILE && z >= tz * TILE && z < (tz + 1) * TILE;
-  const segs = [], springs = [], world = new Map(); const P = [0, 0], put = (a, b) => { const k = a + ',' + b; let w = world.get(k); if (!w) world.set(k, w = unbend(a, b)); return w; };
+  const segs = [], all = [], run_ = new Map(), springs = []; let now = -1; const world = new Map(); const P = [0, 0], put = (a, b) => { const k = a + ',' + b; let w = world.get(k); if (!w) world.set(k, w = unbend(a, b)); return w; };
   const flatness = (x, z) => { spline(h, N, clamp((x - x0) / CELL, 2, N - 4), clamp((z - z0) / CELL, 2, N - 4), P); return 1 / (1 + 14 * Math.hypot(P[0], P[1]) / CELL); };
   const warp = (x, z) => { const f = 6.5 * flatness(x, z) + 0.8; return [x + f * gnoise(x / 23, z / 23, 160) + 0.35 * f * gnoise(x / 8, z / 8, 161), z + f * gnoise(x / 23, z / 23, 162) + 0.35 * f * gnoise(x / 8, z / 8, 163)]; };
   // in a gorge the stream winds with its valley, and within it from side to side, so that one bank stands high and then the other
@@ -356,7 +356,7 @@ function finish(s, tx, tz) {
         const past = F > 0.3 ? (t > 0.5 ? e - FL.run[c] * 0.4 : F && FL.past[c] < 900 ? 1e3 : 1e3) : FL.past[c] + e, H = F > 0.3 ? F : FL.last[c]; pool = smooth(-1, 4, past) * (1 - smooth(13, 30, past)) * smooth(0.7, 2.4, H); lip = 1 - smooth(1, 13, F > 0.3 ? Math.max(0, -e) + (t > 0.5 ? 1e3 : 0) : FL.next[c] - e);
       }
       l = Math.max(still ?? -1e9, Math.min(l, i ? pl : cap)); pool *= Math.max(g, 0.45); const hw = lerp(aw, bw, t) * (1 + 0.55 * pool - 0.3 * g * lip) * (1 + g * (0.36 * gnoise(w[0] / 41, w[1] / 41, 192) + 0.2 * gnoise(w[0] / 13, w[1] / 13, 193)));
-      if (i && inTile((px + w[0]) / 2, (pz + w[1]) / 2)) segs.push(px, pz, pl, pw, w[0], w[1], l, hw, 0, A, pg, g, pp, pool);
+      if (i) { if (A >= STREAM_A) { const s = stem[now]; let a = run_.get(s); if (!a) run_.set(s, a = []); a.push(all.length); } all.push(px, pz, pl, pw, w[0], w[1], l, hw, 0, A, pg, g, pp, pool); }
       px = w[0]; pz = w[1]; pl = l; pw = hw; pg = g; pp = pool;
     }
     return pl;
@@ -366,9 +366,11 @@ function finish(s, tx, tz) {
   const open = c => { for (let d = 0; d < 8; d++) if (lake[c + DX[d] + DZ[d] * N] !== lake[c]) return false; return true; };
   const toOpen = c => { const from = new Map([[c, -1]]), Q = [c]; let e = c; for (let q = 0; q < Q.length && q < 400; q++) { e = Q[q]; if (open(e)) break; for (let d = 0; d < 8; d++) { const b = e + DX[d] + DZ[d] * N; if (lake[b] === lake[c] && !from.has(b)) { from.set(b, e); Q.push(b); } } } const way = []; for (; e >= 0; e = from.get(e)) way.unshift(e); return way; };
   const ends = new Float32Array(n).fill(1e9);
+  // which stream each cell belongs to, named for the highest cell of it, and for each stream that runs into another the cell where it does
+  const stem = new Int32Array(n).fill(-1), joins = new Map(); for (let q = cells.length - 1; q >= 0; q--) { const c = cells[q], r = rcv[c]; if (stem[c] < 0) stem[c] = c; if (live[r]) { if (main[r] === c) stem[r] = stem[c]; else joins.set(stem[c], r); } }
   for (let q = cells.length - 1; q >= 0; q--) {               // from the sources down
-    const c = cells[q], r = rcv[c], d = main[c], hc = wide(c), hr = sink[r] ? hc * 1.15 : live[r] ? wide(r) : halfWidth(area[r]), gc = gorge[c], gr = (gc + gorge[r]) / 2;
-    const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = segs.length;
+    const c = now = cells[q], r = rcv[c], d = main[c], hc = wide(c), hr = sink[r] ? hc * 1.15 : live[r] ? wide(r) : halfWidth(area[r]), gc = gorge[c], gr = (gc + gorge[r]) / 2;
+    const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = all.length;
     let bx = (X[c] + X[r]) / 2, bz = (Z[c] + Z[r]) / 2, bl = (FL.go[c] + FL.come[r]) / 2, bw = (hc + hr) / 2;
     if (sink[r] || !live[r]) { bx = X[r]; bz = Z[r]; bl = L[r] || FL.go[c]; }
     if (d < 0) ends[c] = curve(X[c], Z[c], L[c], source ? 0.05 : hc * 0.4, (X[c] + bx) / 2, (Z[c] + bz) / 2, bx, bz, bl, hc, area[c], 3, lake[r] >= 0 ? LV(r) : undefined);
@@ -377,12 +379,25 @@ function finish(s, tx, tz) {
     if (area[c] >= STREAM_A && !sink[r] && lake[r] >= 0) reach(toOpen(r), bx, bz, LV(r), bw, false);
     if (area[c] >= STREAM_A && leaves[c]) { const m = main[c], x = (X[c] + X[m]) / 2, z = (Z[c] + Z[m]) / 2; reach([c, ...toOpen(m)], x, z, LV(m) - 0.015, hc, true); }
     // a stream rises as a trickle; the place is kept, so that rocks and plants can be set about it
-    if (source && segs.length > n0) { const l = Math.hypot(segs[n0 + 4] - segs[n0], segs[n0 + 5] - segs[n0 + 1]) + 1e-6; if (segs[n0 + 3] < 0.2) springs.push(segs[n0], segs[n0 + 1], segs[n0 + 2], (segs[n0 + 4] - segs[n0]) / l, (segs[n0 + 5] - segs[n0 + 1]) / l); }
+    if (source && all.length > n0 && inTile((all[n0] + all[n0 + 4]) / 2, (all[n0 + 1] + all[n0 + 5]) / 2)) { const l = Math.hypot(all[n0 + 4] - all[n0], all[n0 + 5] - all[n0 + 1]) + 1e-6; if (all[n0 + 3] < 0.2) springs.push(all[n0], all[n0 + 1], all[n0 + 2], (all[n0 + 4] - all[n0]) / l, (all[n0 + 5] - all[n0 + 1]) / l); }
     if (live[r] && main[r] !== c) {                       // a tributary runs on from the middle of its last cell into the main stream's curve
       const rr = rcv[r], m = main[r], jx = (X[m] + 6 * X[r] + X[rr]) / 8, jz = (Z[m] + 6 * Z[r] + Z[rr]) / 8;
       curve(bx, bz, bl, hc, (bx + jx) / 2, (bz + jz) / 2, jx, jz, FL.go[r], hc, area[c], 2, undefined, gr, (gorge[m] + 2 * gorge[r] + gorge[rr]) / 4, ends[c]);
     }
   }
+  /* a stream falls into the one it joins where it comes to the edge of its channel, and goes on to the meeting of the two at the
+     level of the larger: the ground between them has been cut away, and there is nothing there to carry it any higher. The pieces that lie wholly within the larger channel are left out */
+  const within = new Set();
+  for (const [s, r] of joins) {
+    const a = run_.get(s), b = run_.get(stem[r]); if (!a || !b) continue; const z_ = a[a.length - 1], ex = all[z_ + 4], ez = all[z_ + 5], by = b.filter(q => Math.hypot(all[q] - ex, all[q + 1] - ez) < 90); let low = 1e9, was = false;
+    for (const q of a) {
+      if (low > 1e8 && Math.hypot(all[q + 4] - ex, all[q + 5] - ez) > 60) continue; all[q + 2] = Math.min(all[q + 2], low); const x = all[q + 4], z = all[q + 5], l = all[q + 6], hw = all[q + 7]; let near = 1e9, to = l;
+      for (const k of by) { const dx = all[k + 4] - all[k], dz = all[k + 5] - all[k + 1], t = clamp(((x - all[k]) * dx + (z - all[k + 1]) * dz) / (dx * dx + dz * dz + 1e-9), 0, 1), d = Math.hypot(x - all[k] - dx * t, z - all[k + 1] - dz * t) - lerp(all[k + 3], all[k + 7], t); if (d < near) { near = d; to = lerp(all[k + 2], all[k + 6], t); } }
+      if (near < hw + 0.3 + clamp(0.2 * (l - to), 0, 1.4)) low = Math.min(low, to); all[q + 6] = Math.min(l, low); const is = near < -0.3 * hw - 0.3; if (is && was) within.add(q); was = is;
+    }
+  }
+  for (let q = 0; q < all.length; q += SEG) if (!within.has(q) && inTile((all[q] + all[q + 4]) / 2, (all[q + 1] + all[q + 5]) / 2)) for (let e = 0; e < SEG; e++) segs.push(all[q + e]);
+
   // the large rivers
   const k0 = Math.floor((tz * TILE - 2600) / RS), k1 = Math.ceil(((tz + 1) * TILE + 2600) / RS), T0 = Math.floor((tx * TILE - 400) / 7) * 7;
   for (let k = k0; k <= k1; k++) for (let t = T0; t < (tx + 1) * TILE + 400; t += 7) {
