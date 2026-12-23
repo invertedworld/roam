@@ -252,7 +252,7 @@ export function createFlight(o) {
      A flight is edited where it was recorded, with its key frames drawn in the air as numbered rings, each with a stroke
      toward its view, and the path between them as a line with a dot at every second of the playing. Motes of light run
      along the path at the pace the flight would take. A ring is chosen with a click (or a tap); Enter puts the view from
-     here in its place, I puts a new one from here after it (Shift+I before it, or at the playhead when that lies between
+     here in its place, I puts a new one from here after it, or before it if it is the first (Shift+I before any, or at the playhead when that lies between
      two), Delete takes it out, the handles of the chosen one bend the path through it (with Shift, up or down; a double-click
      gives them up), and Page Up and Page Down go to the next and the one before. Space plays the flight from
      the playhead and pauses it. Each change is kept in the gallery at once. The speed along the way, and angles added to the
@@ -284,7 +284,7 @@ export function createFlight(o) {
   function save(poster) { record(); if (ed && ed.id != null) o.save?.(ed.id, JSON.parse(JSON.stringify(ed.f)), poster); }
   function showEdit() {
     show(`<button data-f="prev" title="Previous key frame (Page Down)" aria-label="Previous key frame">‹</button><span class="n"></span><button data-f="next" title="Next key frame (Page Up)" aria-label="Next key frame">›</button><i class="sep"></i>`
-      + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here, after the chosen one or at the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i><button data-f="undo" title="Undo (⌘Z or Ctrl Z)">Undo</button><button data-f="redo" title="Redo (⇧⌘Z or Ctrl Y)">Redo</button><i class="sep"></i>`
+      + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here: before the first when the playhead is on it, otherwise after the one at or before the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i><button data-f="undo" title="Undo (⌘Z or Ctrl Z)">Undo</button><button data-f="redo" title="Redo (⇧⌘Z or Ctrl Y)">Redo</button><i class="sep"></i>`
       + `<b title="The length of the flight"></b><i class="sep"></i>`
       + `<button data-f="try" title="Play or pause the flight (Space)">Play</button><button data-f="done" title="Finish editing (Escape)">Done</button>`);
     hud.className = 'edit'; sync();
@@ -312,7 +312,7 @@ export function createFlight(o) {
   }
   // a new key frame from the view here: at the playhead when it lies between two, otherwise after the chosen one (or before it)
   function insert(before) {
-    if (!ed) return; const at = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[0] + 1 : before ? ed.sel : ed.sel + 1, part = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[1] : 0.5;
+    if (!ed) return; if (ed.t == null && ed.sel === 0) before = true;   /* at the very first key frame the new one goes before it */ const at = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[0] + 1 : before ? ed.sel : ed.sel + 1, part = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[1] : 0.5;
     const k = here(), i = at - 1;   /* the nodes of a divided segment go to its two halves */
     move(p => p <= i || at === ed.f.keys.length ? p : p >= at ? p + 1 : p - i < part ? i + (p - i) / part : at + (p - i - part) / (1 - part)); ed.f.keys.splice(at, 0, k); ed.born.set(k, performance.now()); ed.sel = at; unturn(at); sync(); o.shutter?.(); o.note(`Key frame ${at + 1} inserted`);
     record(); if (at === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
