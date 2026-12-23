@@ -1,0 +1,7 @@
+// Finds edges of the drawn water that hang clear of the ground, as over the channel of a lower stream beside them: node tests/edge.mjs [seed] [x0 z0 size]
+const [,, seed = 'ALBION', X = 0, Z = 0, S = 2048] = process.argv; const D = '..';
+const { setSeed, seedNumber }=await import(D+'/js/util.js'), lf=await import(D+'/js/landform.js'), L=await import(D+'/js/landscape.js'); const T=lf.TILE,N=512; setSeed(seedNumber(seed));
+const x=+X,z=+Z,s=+S; for(let j=Math.floor((z-1000)/T);j<=Math.floor((z+s+1000)/T);j++)for(let i=Math.floor((x-1000)/T);i<=Math.floor((x+s+1000)/T);i++)L.addTile(lf.makeTile(i,j));
+let n=0,bad=[],t=0; for(let pz=z;pz<z+s;pz+=N)for(let px=x;px<x+s;px+=N){const t0=performance.now(),w=L.water(px,pz,N);t+=performance.now()-t0;if(!w)continue;const R=new L.Region(px-20,pz-20,N+40,.5),o={},used=new Set(w.idx);for(const v of used){const hw=w.flow[v*4+3];if(hw<=0||hw>=40||Math.abs(w.side[v])<.99)continue;n++;const a=w.pos[v*3]+px,b=w.pos[v*3+2]+pz;R.at(a,b,o);const g=w.pos[v*3+1]-Math.max(o.h,o.q<.2?o.level:-1e9);if(g>.3&&w.flow[v*4+2]<1.5)bad.push([g,a,b]);}}
+const G=[];bad.sort((a,b)=>b[0]-a[0]);for(const b of bad){const g=G.find(g=>Math.hypot(g[1]-b[1],g[2]-b[2])<15);g?g.n++:G.push(Object.assign(b,{n:1}));}
+console.log(seed,'edges',n,'over 0.3 m clear',bad.length,'places',G.length,'water ms',Math.round(t),G.slice(0,8).map(g=>`${g[1].toFixed(0)},${g[2].toFixed(0)}:${g[0].toFixed(1)}m×${g.n}`).join(' '));

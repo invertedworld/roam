@@ -96,6 +96,10 @@ export class Region {
   }
   // whether the stream comes from piece i to piece j within a certain distance
   leads(i, j, reach) { const C = this.chain ||= this.link(); for (let q = C.next[i / SEG], w = 0, to = j / SEG; q >= 0 && w < reach; w += C.len[q], q = C.next[q]) if (q === to) return true; return false; }
+  // whether two pieces are of one stream: the one is come to from the other along its course
+  same(i, j, reach) {
+    if (i === j) return true; const C = this.chain ||= this.link(), to = j / SEG; for (const way of [C.next, C.prev]) for (let q = way[i / SEG], w = 0; q >= 0 && w < reach; w += C.len[q], q = way[q]) if (q === to) return true; return false;
+  }
   // which piece follows which: each runs on into the one that begins where it ends, and comes from the largest that ends where it begins
   link() {
     const S = this.S, n = S.length / SEG, len = new Float64Array(n), next = new Int32Array(n).fill(-1), prev = new Int32Array(n).fill(-1), from = new Map(), into = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20);
@@ -167,14 +171,14 @@ export class Region {
     }
     if (lk > 0.02) { const s = sill(x, z) + 0.34 + 0.22 * gnoise(x / 7, z / 7, 244), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4; }
     // streams, gullies and the large rivers
-    let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
+    let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0, by = -1; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
     if (b) {
       let best = 1e9, bi = -1, bt = 0, bd = 0, cap = 1e9, dry_ = 1e9, gi = -1, gt = 0, gd = 0, rims = 0; const L = b[0];
       for (let k = 0; k < L.length; k++) {
         const i = L[k], ax = S[i], az = S[i + 1], ex = S[i + 4] - ax, ez = S[i + 5] - az, t0 = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), t = clamp(t0, 0, 1);
         const d = Math.hypot(x - ax - ex * t, z - az - ez * t), hw = lerp(S[i + 3], S[i + 7], t), s = (d - hw) / (hw + 1); if (S[i + 9] >= STREAM_A && (t0 > -0.05 || d < hw)) cap = Math.min(cap, lerp(S[i + 2], S[i + 6], t) + 0.3 + 0.1 * hw + (1.5 + 7 * lerp(S[i + 10], S[i + 11], t)) * Math.max(0, d - hw)); if (c <= 2 && S[i + 9] >= STREAM_A && S[i + 9] < 5e7 && d < 1.4 * hw + 2.2 && t0 >= 0 && t0 <= 1) { RIM[rims++] = i; RIM[rims++] = t; RIM[rims++] = d; } if (S[i + 9] < STREAM_A) { if (s < dry_) { dry_ = s; gi = i; gt = t; gd = d; } } else if (s < best) { best = s; bi = i; bt = t; bd = d; }
       }
-      if (bi >= 0) {
+      by = bi; if (bi >= 0) {
         const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
         sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; gorge = lerp(S[i + 10], S[i + 11], bt); let fi = i, pool = lerp(S[i + 12], S[i + 13], bt); const rag = ragged(gorge, hw0, area); if (rag > 0.02 && bd < hw0 * 1.6 + 6) { this.breaks(x, z, rag * Math.min(1, 0.25 + hw0 / 5)); const e = this.surf(x, z, i, bt, rag, bd / hw0); level = e.level; fi = e.i; pool = e.pool; }
         const fall = smooth(0.7, 1.6, (S[fi + 2] - S[fi + 6]) / (Math.hypot(S[fi + 4] - S[fi], S[fi + 5] - S[fi + 1]) + 1e-6)); falls = fall; const edge = 1 + 0.16 * gnoise(x / (2 + hw0 * 0.5), z / (2 + hw0 * 0.5), 225), hq = hw * edge; q = bd - hq; let open = 0; if (q < 0) pool_ = pool; if (gorge > 0.02 && q > 0) q = Math.max(0.01, q + gorge * smooth(0, 1.5, q) * (2.6 * block(2.5 * gnoise(x / 11, z / 11, 252), bk) / 2.5 * f(11) + 1.2 * block(2 * gnoise(x / 4.1, z / 4.1, 253), bk) / 2 * f(4.1)));   /* the walls of a gorge stand forward and back */
@@ -206,7 +210,7 @@ export class Region {
       for (let k = 0; k < rims; k += 3) {
         const i = RIM[k], t = RIM[k + 1], d = RIM[k + 2]; if (i === bi) continue; if (Math.max(S[i + 2], S[i + 6]) - h < 1) continue; const hw = lerp(S[i + 3], S[i + 7], t); if (this.leads(i, bi, 14 + 3 * hw)) continue; const rag = ragged(lerp(S[i + 10], S[i + 11], t), hw, S[i + 9]); let lv = lerp(S[i + 2], S[i + 6], t);
         if (rag > 0.02) { this.breaks(x, z, rag * Math.min(1, 0.25 + hw / 5)); lv = Math.min(lv, this.surf(x, z, i, t, rag, d / hw).level); } const out = d - hw, f = out < 0 ? lv - (0.1 + 0.3 * Math.pow(hw, 0.7)) * Math.pow(1 - d * d / (hw * hw), 0.75) : lv + 0.2 * smooth(0, 0.3, out) - 6 * Math.max(0, out - 0.6 - 0.4 * hw - 0.4 * c);
-        if (f > h + 0.8) { h = f; q = out < 0 ? out : Math.max(0.05, out); sw = hw; level = lv; area = S[i + 9]; rock = 1; gravel = bare = 0; wall = Math.max(wall, out > 0 ? 1 : 0); }
+        if (f > h + 0.8) { h = f; by = i; q = out < 0 ? out : Math.max(0.05, out); sw = hw; level = lv; area = S[i + 9]; rock = 1; gravel = bare = 0; wall = Math.max(wall, out > 0 ? 1 : 0); }
       }
       if (b[1].length && q > -0.2) {
         let pd = 1e9, pi = -1; for (const i of b[1]) {
@@ -224,7 +228,7 @@ export class Region {
       if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
     }
     o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
-    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.pool = pool_; o.fx = flowX; o.fz = flowZ; return o;
+    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.pool = pool_; o.fx = flowX; o.fz = flowZ; o.by = by; return o;
   }
 }
 
@@ -265,16 +269,26 @@ export function ground(x0, z0, size) {
 }
 
 /* ---------- water ---------- */
+/* The drawn water reaches a little way into either bank, which hides its edge. Where the bank is only a narrow ridge, with the
+   channel of another, lower stream beyond it, the water would come out over that and hang in the air: there it ends at the
+   crest of the ridge, its edge just within the ground. x, z a point of the middle of piece me, dx, dz the way to the bank,
+   level(w) the water at the distance w; gives the distance of the crest and the height of the edge there, or null where the
+   bank is whole */
+const EDGE = {}, crest = (R, me, x, z, dx, dz, hw, wide, level) => {
+  const over = w => { R.at(x + dx * w, z + dz * w, EDGE); return EDGE.h < level(w) - 0.2 && EDGE.by >= 0 && !R.same(me, EDGE.by, 60); }; if (me < 0 || !(over(wide) || over((hw + wide) / 2))) return null;
+  let top = -1e9, at = 0, h = 0; for (let w = hw * 0.8; w < wide + 0.01; w += 0.2) { const off = over(w), up = EDGE.h - level(w); if (off && top > -1e8) break; if (up > top) { top = up; at = w; h = EDGE.h; } if (off) break; } return [at, h - 0.04];
+};
 /* The surface of a stream where it goes over falls with ragged lips: rows of points from bank to bank, close enough together
    to carry the curves, laid along each piece in place of its flat strip. */
 function sheet(R, me, s, a, b, x0, z0, M, step, ha, hb, flat0, flat1, hold0, hold1) {
   /* the number of points across a row is settled by the width at its place alone, so that where two pieces meet their rows are one and the same and no gap opens between them */
   const wide = hw => hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15, across = hw => clamp(Math.ceil(2 * wide(hw) / 0.85), 6, 32), l = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, rows = Math.max(1, Math.round(l / step)), d0 = s[2] - R.S[me + 2], d1 = s[6] - R.S[me + 6], ease = Math.min(l, 2), row = [0, 0, 0]; let was = 0, wasN = 0;   /* d0, d1: what the joints at the two ends have been lowered by. Where a sheet meets a flat strip (flat0, flat1) it comes down to the level of the joint, straight across */
   for (let j = 0; j <= rows; j++) {
-    const t = j / rows, hw = lerp(ha, hb, t), n = across(j ? hb : ha), k = ragged(lerp(s[10], s[11], t), hw, s[9]) * Math.min(1, 0.25 + hw / 5), at = M.pos.length / 3; let tx = lerp(a[0], b[0], t), tz = lerp(a[1], b[1], t); const tl = Math.hypot(tx, tz) + 1e-6; tx /= tl; tz /= tl; const e0 = flat0 ? 1 - smooth(0, ease, t * l) : 0, e1 = flat1 ? 1 - smooth(0, ease, (1 - t) * l) : 0, by_ = lerp(d0, d1, t);
+    const t = j / rows, hw = lerp(ha, hb, t), n = across(j ? hb : ha), k = ragged(lerp(s[10], s[11], t), hw, s[9]) * Math.min(1, 0.25 + hw / 5), at = M.pos.length / 3; let tx = lerp(a[0], b[0], t), tz = lerp(a[1], b[1], t); const tl = Math.hypot(tx, tz) + 1e-6; tx /= tl; tz /= tl; const e0 = flat0 ? 1 - smooth(0, ease, t * l) : 0, e1 = flat1 ? 1 - smooth(0, ease, (1 - t) * l) : 0, by_ = lerp(d0, d1, t), cx = lerp(s[0], s[4], t), cz = lerp(s[1], s[5], t);
+    const high = sg => w => { const x = cx - tz * w * sg, z = cz + tx * w * sg, u = w / hw; R.breaks(x, z, k); const by = R.lip(x, z, k, u < 1 ? (1 - u * u) * hw : 0), e = R.beside(me, x, z, 2 + 1.8 * hw); return lerp(lerp(R.level(e.i, e.t, by, true).level + by_, s[2], e0), s[6], e1); }, ends = [-1, 1].map(sg => crest(R, me, cx, cz, -tz * sg, tx * sg, hw, wide(hw), high(sg)));
     for (let i = 0; i <= n; i++) {
-      const v = i / n * 2 - 1, w = wide(hw) * v, x = lerp(s[0], s[4], t) - tz * w, z = lerp(s[1], s[5], t) + tx * w, u_ = w / hw, by = (R.breaks(x, z, k), R.lip(x, z, k, u_ * u_ < 1 ? (1 - u_ * u_) * hw : 0)), at_ = R.beside(me, x, z, 2 + 1.8 * hw), mi = at_.i, mt = at_.t, L = d => R.level(mi, mt, by + d, true).level, y = L(0), u = L(-0.6), o = L(0.6), up = L(-2.4), sl = Math.max(0, u - y, y - o) / 0.6;   /* a point falls if the water drops either above it or below */
-      const Y = lerp(lerp(y + by_, s[2], e0), s[6], e1); M.pos.push(x - x0, Y, z - z0); M.flow.push(tx, tz, sl, hw); M.side.push(v); if (!i) for (let e = 0; e < 3; e++) row[e] = lerp(hold0[e], hold1[e], t); if (!i || i === n) { const e = i ? 2 : 1, r = row[e] = reachOf(R, x, z, Y, -tz * v, tx * v, row, e); if (i) for (let q = M.hold.length - 3 * n + 2; q < M.hold.length; q += 3) M.hold[q] = r; } M.hold.push(...row); M.foam.push(Math.min(1.3, 0.2 * Math.max(0, u - y) + 0.45 * Math.max(0, up - y) + 0.6 * (s[10] + s[11]) / 2 * smooth(0.04, 0.2, sl))); M.lo = Math.min(M.lo, Y); M.hi = Math.max(M.hi, Y);
+      const v = i / n * 2 - 1, end = ends[v < 0 ? 0 : 1], w = (end ? end[0] : wide(hw)) * v, x = lerp(s[0], s[4], t) - tz * w, z = lerp(s[1], s[5], t) + tx * w, u_ = w / hw, by = (R.breaks(x, z, k), R.lip(x, z, k, u_ * u_ < 1 ? (1 - u_ * u_) * hw : 0)), at_ = R.beside(me, x, z, 2 + 1.8 * hw), mi = at_.i, mt = at_.t, L = d => R.level(mi, mt, by + d, true).level, y = L(0), u = L(-0.6), o = L(0.6), up = L(-2.4), sl = Math.max(0, u - y, y - o) / 0.6;   /* a point falls if the water drops either above it or below */
+      let Y = lerp(lerp(y + by_, s[2], e0), s[6], e1); if (end && (!i || i === n)) Y = Math.min(Y, end[1]); M.pos.push(x - x0, Y, z - z0); M.flow.push(tx, tz, sl, hw); M.side.push(v); if (!i) for (let e = 0; e < 3; e++) row[e] = lerp(hold0[e], hold1[e], t); if (!i || i === n) { const e = i ? 2 : 1, r = row[e] = end ? 0 : reachOf(R, x, z, Y, -tz * v, tx * v, row, e); if (i) for (let q = M.hold.length - 3 * n + 2; q < M.hold.length; q += 3) M.hold[q] = r; } M.hold.push(...row); M.foam.push(Math.min(1.3, 0.2 * Math.max(0, u - y) + 0.45 * Math.max(0, up - y) + 0.6 * (s[10] + s[11]) / 2 * smooth(0.04, 0.2, sl))); M.lo = Math.min(M.lo, Y); M.hi = Math.max(M.hi, Y);
     }
     if (j) for (let p = 0, q = 0; p < wasN || q < n;) if (q === n || (p < wasN && (p + 1) / wasN <= (q + 1) / n)) { M.idx.push(was + p, was + p + 1, at + q); p++; } else { M.idx.push(at + q, was + p, at + q + 1); q++; }
     was = at; wasN = n;
@@ -338,8 +352,8 @@ export function water(x0, z0, size) {
       const o = e * 4, v = ends.get(key(s[o], s[o + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, sl = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, ok = (v[0] * (s[4] - s[0]) + v[1] * (s[5] - s[1])) / (l * sl) > 0.5, tx = ok ? v[0] / l : (s[4] - s[0]) / sl, tz = ok ? v[1] / l : (s[5] - s[1]) / sl, hw = s[o + 3], rill = s[9] < STREAM_A, wide = rill ? hw + 0.25 : hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15; let y = s[o + 2];
       if (rill) { y = R.at(s[o], s[o + 1], O).h + 0.015; if (e) y = Math.min(y, y0); y0 = y; }
       for (let d = 0; d < 2; d++) {
-        const k = i * 4 + e * 2 + d, sg = d ? 1 : -1; pos[k * 3] = s[o] - x0 - tz * wide * sg; pos[k * 3 + 1] = y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * wide * sg; lo = Math.min(lo, y); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill || meets(s, o, true) ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
-        const held = holdAt(s, o); hold.set(held, k * 3); if (!rill) hold[k * 3 + 1 + d] = reachOf(R, pos[k * 3] + x0, pos[k * 3 + 2] + z0, y, -tz * sg, tx * sg, held, 1 + d);
+        const k = i * 4 + e * 2 + d, sg = d ? 1 : -1, end = rill || s[9] >= 5e7 || fine.has(s) ? null : crest(R, R.find(s), s[o], s[o + 1], -tz * sg, tx * sg, hw, wide, () => y), to = end ? end[0] : wide; pos[k * 3] = s[o] - x0 - tz * to * sg; pos[k * 3 + 1] = end ? Math.min(y, end[1]) : y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * to * sg; lo = Math.min(lo, y); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill || meets(s, o, true) ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
+        const held = holdAt(s, o); hold.set(held, k * 3); if (!rill) hold[k * 3 + 1 + d] = end ? 0 : reachOf(R, pos[k * 3] + x0, pos[k * 3 + 2] + z0, y, -tz * sg, tx * sg, held, 1 + d);
         flow[k * 4] = tx; flow[k * 4 + 1] = tz; flow[k * 4 + 2] = v[2] / v[3]; flow[k * 4 + 3] = rill ? -(0.2 + s[9] / STREAM_A) : hw;
       }
     }
