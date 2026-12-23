@@ -23,8 +23,8 @@ const wrap = (a, p) => ((a % p) + p * 1.5) % p - p / 2;   /* an angle or an hour
 const GROUND = ['wet', 'soil', 'puddle', 'runoff', 'flood', 'silt', 'erode', 'snow', 'ice', 'frost', 'dew', 'low'];
 
 /* The timing of a flight. The eye goes along the path at the velocity given by the speed lane, however the path bends and
-   the view turns: a list of nodes, speeds, each [place, metres a second], between which the speed goes in a straight line
-   on the lane's logarithmic scale, and before the first and after the last of which it is level. A lane with no nodes is
+   the view turns: a list of nodes, speeds, each [place, metres a second], through which the speed goes in a smooth curve
+   on the lane's logarithmic scale, never beyond them, and before the first and after the last of which it is level. A lane with no nodes is
    level at 3 m/s. A place is the number of a key frame and the part of the way from it to the next, so that the nodes keep
    to the path when it is changed.
 
@@ -49,6 +49,7 @@ export function plan(f) {
   for (let i = 1; i <= n; i++) { K[i].yaw = K[i - 1].yaw + wrap(K[i].yaw - K[i - 1].yaw, Math.PI * 2); K[i].hour = K[i - 1].hour + wrap(K[i].hour - K[i - 1].hour, 24); }
   const way = shape(K), G = way.S, T = [0]; G.forEach((g, i) => { g.still = g.L < STILL; T.push(T[i] + (g.still ? EVEN * (2 + change(K[i], K[i + 1])) : g.L)); });
   const speeds = f.speeds || former(f, K, G), P = { K, T, speeds, ...way }; P.nodes = speeds.length ? speeds.map(([p, v]) => [wayTo(P, p), v]) : [[0, EVEN]];
+  { const N = P.nodes, S = N.map(([u, v]) => [u, Math.log(v)]); P.fine = [N[0]]; for (let j = 1; j < N.length; j++) { const [a, v] = N[j - 1], [b, w] = N[j]; if (v !== w && b - a > 1e-6) for (let m = 1; m < 24; m++) { const u = a + (b - a) * m / 24; P.fine.push([u, Math.exp(eased(S, u))]); } P.fine.push(N[j]); } }   /* the curve as short pieces, along each of which the logarithm of the speed goes evenly, so that the time taken is known exactly */
   P.turns = {}; for (const k of TURNS) P.turns[k] = (f.turns?.[k] || []).map(([p, v]) => [wayTo(P, p), v]);
   /* the pieces of the way, on each of which the speed goes evenly, as a list of [way, time, length, speed at its start, bend, stop]: bend, how fast the logarithm of the speed
      changes along it. About a stop the speed falls as the root of the distance from it, and there the pieces are short ones of one speed each */
@@ -56,18 +57,18 @@ export function plan(f) {
   for (let i = 0; i < n; i++) {
     const a = T[i], b = T[i + 1], rest = j => j > 0 && j < n && G[j - 1].still !== G[j].still, r0 = rest(i) ? Math.min((b - a) / 2, speedAt(P, a)) : 0, r1 = rest(i + 1) ? Math.min((b - a) / 2, speedAt(P, b)) : 0, M = 16;
     const slow = (r, x, sg) => { for (let m = 0; m < M; m++) { const q0 = (sg > 0 ? m : M - m) / M, q1 = (sg > 0 ? m + 1 : M - m - 1) / M, u0 = x + sg * r * q0 * q0, u1 = x + sg * r * q1 * q1, v = speedAt(P, (u0 + u1) / 2), c = v / (2 * r); C.push([u0, time, Math.abs(u1 - u0), v, 0, [x, sg, r, q0, sg * c]]); time += Math.abs(q1 - q0) / c; } };
-    if (r0) slow(r0, a, 1); let at_ = a + r0; for (const [x] of P.nodes) if (x > at_ && x < b - r1) { add(at_, x); at_ = x; } add(at_, b - r1); if (r1) slow(r1, b, -1);
+    if (r0) slow(r0, a, 1); let at_ = a + r0; for (const [x] of P.fine) if (x > at_ && x < b - r1) { add(at_, x); at_ = x; } add(at_, b - r1); if (r1) slow(r1, b, -1);
   }
   const D = time, E = Math.min(2.5, D / 3); return Object.assign(P, { C, D, E, dur: D + E });
 }
 const wayTo = ({ T }, p) => { const n = T.length - 1, i = clamp(Math.floor(p), 0, n - 1); return lerp(T[i], T[i + 1], clamp(p - i, 0, 1)); }, placeAt = (P, u) => { const [i, s] = segment(P, u); return i + s; };
 // the speed the lane gives at a point of the way
-function speedAt({ nodes: N }, u) { let j = 0; while (j < N.length && N[j][0] <= u) j++; if (!j) return N[0][1]; if (j === N.length) return N[j - 1][1]; const [a, v] = N[j - 1], [b, w] = N[j]; return v * Math.pow(w / v, (u - a) / Math.max(1e-9, b - a)); }
+function speedAt({ fine: N }, u) { let j = 0, e = N.length; while (j < e) { const m = (j + e) >> 1; if (N[m][0] <= u) j = m + 1; else e = m; } if (!j) return N[0][1]; if (j === N.length) return N[j - 1][1]; const [a, v] = N[j - 1], [b, w] = N[j]; return v * Math.pow(w / v, (u - a) / Math.max(1e-9, b - a)); }
 /* The pitch, roll and yaw lanes: each gives an angle in degrees that is added to the view of the key frames, up or to the right
    where it is above nought, by a smooth curve through its nodes that never goes beyond them, level before the first and after the last */
-const TURNS = ['pitch', 'roll', 'yaw'];
-function turnAt(P, k, u) {
-  const N = P.turns[k], n = N.length - 1; if (n < 0) return 0; if (u <= N[0][0]) return N[0][1]; if (u >= N[n][0]) return N[n][1]; let i = 0; while (i < n - 1 && u > N[i + 1][0]) i++;
+const TURNS = ['pitch', 'roll', 'yaw'], turnAt = (P, k, u) => eased(P.turns[k], u);
+function eased(N, u) {
+  const n = N.length - 1; if (n < 0) return 0; if (u <= N[0][0]) return N[0][1]; if (u >= N[n][0]) return N[n][1]; let i = 0; while (i < n - 1 && u > N[i + 1][0]) i++;
   const w = j => Math.max(1e-6, N[j + 1][0] - N[j][0]), g = j => (N[j + 1][1] - N[j][1]) / w(j), m = j => { if (j === 0 || j === n) return 0; const p = g(j - 1), q = g(j), a = w(j - 1), b = w(j); return p * q <= 0 ? 0 : Math.sign(p) * Math.min(Math.abs(p * b + q * a) / (a + b), 3 * Math.abs(p), 3 * Math.abs(q)); };
   const h = w(i), s = clamp((u - N[i][0]) / h, 0, 1), s2 = s * s, s3 = s2 * s; return (2 * s3 - 3 * s2 + 1) * N[i][1] + (s3 - 2 * s2 + s) * h * m(i) + (3 * s2 - 2 * s3) * N[i + 1][1] + (s3 - s2) * h * m(i + 1);
 }
@@ -428,7 +429,7 @@ export function createFlight(o) {
     for (const v of big ? l.marks : [l.mid]) { g.fillStyle = v === l.mid ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.08)'; g.fillRect(pad, Math.round(Y(v)), W - 2 * pad, 1); } g.fillStyle = 'rgba(255,255,255,.14)'; for (const u of P.T) g.fillRect(Math.round(X(u)), 2, 1, H - 4);
     if (big) { g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,255,255,.42)'; const T = l.tags.map(([v, d]) => [v, Y(v) + (d > 0 ? 7 : -6)]), z = T[T.length - 1][1]; let was = -99; T.forEach(([v, y], j) => { if (j < T.length - 1 && (y - was < 11 || (j && z - y < 11))) return; was = y; g.fillText((l.tag || l.text)(v), pad + 4, y); }); }
     if (big && ed.range) { const [a, b] = ed.range, x = clamp(Math.min(a, b), pad, W - pad), w = clamp(Math.max(a, b), pad, W - pad) - x; g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, 2, w, H - 4); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x, 2, 1, H - 4); g.fillRect(x + w - 1, 2, 1, H - 4); }
-    const pts = []; if (l.key === 'speed' || Q.length < 2) { const N = Q.length ? Q.map(([p, v]) => [wayTo(P, p), v]) : [[0, l.mid]]; pts.push([0, N[0][1]], ...N, [end, N[N.length - 1][1]]); } else { const us = Q.map(q => wayTo(P, q[0])), n = Math.ceil(W / 4); for (let i = 0; i <= n; i++) us.push(end * Math.min(1, ed.win[0] + ed.win[1] * i / n)); us.sort((a, b) => a - b); for (const u of us) pts.push([u, l.at(P, u)]); }
+    const pts = []; if (Q.length < 2) { const N = Q.length ? Q.map(([p, v]) => [wayTo(P, p), v]) : [[0, l.mid]]; pts.push([0, N[0][1]], ...N, [end, N[N.length - 1][1]]); } else { const us = Q.map(q => wayTo(P, q[0])), n = Math.ceil(W / 4); for (let i = 0; i <= n; i++) us.push(end * Math.min(1, ed.win[0] + ed.win[1] * i / n)); us.sort((a, b) => a - b); for (const u of us) pts.push([u, l.at(P, u)]); }
     const line = () => { g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); }, base = l.key === 'speed' ? H - 2 : Y(0); line(); g.lineTo(X(end), base); g.lineTo(X(0), base); g.closePath(); g.fillStyle = 'rgba(232,201,90,.16)'; g.fill();
     line(); g.lineJoin = 'round'; g.lineWidth = big ? 1.8 : 1.3; g.strokeStyle = big ? '#e8c95a' : 'rgba(232,201,90,.75)'; g.stroke();
     if (Array.isArray(hot)) { const a = hot[0], b = hot[hot.length - 1], one = a === b, x0 = Q[a] && !(one && a === 0) ? X(wayTo(P, Q[a][0])) : -9, x1 = Q[b] && !(one && a > 0) ? X(wayTo(P, Q[b][0])) : W + 9; g.save(); g.beginPath(); g.rect(x0, 0, Math.max(0, x1 - x0), H); g.clip(); line(); g.lineWidth = 3; g.strokeStyle = '#fff1b8'; g.stroke(); g.restore(); }   /* the part of the line under the pointer */
