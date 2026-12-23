@@ -8,12 +8,13 @@
    the same way at any moment, in the hour and weather of that moment; any other key, a click or a touch returns to the place, the view and the conditions that were left.
 
    A flight is also made into a film, an MP4 or a GIF: each frame is drawn at a fixed step of time, once the land about
-   it is made, and the file is downloaded at the end.
+   it is made, with every graphics setting at its highest, and the file is downloaded at the end; the settings are then as
+   they were.
 
    o: { me, ground, place(), arrive(place) (resolves once the land there is made), setHour(h) (the hour alone),
         mixSeason(a, b, t), setSeason(k), weather, capture() (the frame as a canvas), keep(canvas) (into the gallery),
-        shutter(), note(text), calm() (no panel or dialog over the land), allowed() (the land is ready),
-        render(dt), loaded(), canvas, fixRes(on), onChange(busy), away(flight, kind, picture, id) (to the land of a flight),
+        level() and setLevel(v) (how far the water is raised), water, shutter(), note(text), calm() (no panel or dialog over the land), allowed() (the land is ready),
+        render(dt), loaded(), canvas, best(on) (every graphics setting at its highest, then as before), onChange(busy), away(flight, kind, picture, id) (to the land of a flight),
         camera, origin() ([ox, oz]), look(dx, dy) (turns the view), save(id, flight, picture) (an edited flight into the gallery) } */
 import { clamp, lerp } from './util.js';
 import { mp4Writer, gifWriter } from './video.js';
@@ -21,49 +22,64 @@ import { mp4Writer, gifWriter } from './video.js';
 const wrap = (a, p) => ((a % p) + p * 1.5) % p - p / 2;   /* an angle or an hour as the nearest way round */
 const GROUND = ['wet', 'soil', 'puddle', 'runoff', 'flood', 'silt', 'erode', 'snow', 'ice', 'frost', 'dew', 'low'];
 
-/* the timing of a flight. The time at each key frame comes from the way and the turn between it and the one before, divided
-   by the speed of that segment (kept with the key frame at its start) and by the speed of the whole flight. The flight
-   gathers pace from rest over its first moments and comes to rest over its last: E seconds are taken at either end,
-   over which the pace rises (or falls) smoothly, so that the whole of it lasts D + E seconds */
-export function plan(keys, speed = 1) {
-  const K = keys.map(k => ({ ...k, Y: k.y + (k.eye ?? 1.65), roll: k.roll || 0 }));
+/* the timing of a flight. The eye goes along the path at an even velocity, however the path bends and however the view turns:
+   the pace of the flight in metres a second (kept with it as pace, so that an edited flight does not change its pace),
+   times the speed of the whole flight and that of the segment, which is kept with the key frame at its start. Where two
+   segments differ, the velocity passes smoothly from the one to the other about the key frame between them, and is even
+   again beyond. A segment whose key frames are in one place, where only the view, the hour or the season changes, takes a
+   time that follows from those changes, divided by the same speeds. The flight gathers pace from rest over its first
+   moments and comes to rest over its last: E seconds are taken at either end, over which the pace rises (or falls)
+   smoothly, so that the whole of it lasts D + E seconds */
+const STILL = 1;   /* metres: a shorter segment is held in one place */
+const change = (a, b) => 1.6 * (Math.abs(b.yaw - a.yaw) + Math.abs(b.pitch - a.pitch) + Math.abs(b.roll - a.roll)) + 0.35 * Math.abs(b.hour - a.hour) + (a.season !== b.season ? 3 : 0);
+export function plan(f) {
+  const speed = f.speed || 1, K = f.keys.map(k => ({ ...k, Y: k.y + (k.eye ?? 1.65), roll: k.roll || 0 }));
   for (let i = 1; i < K.length; i++) { K[i].yaw = K[i - 1].yaw + wrap(K[i].yaw - K[i - 1].yaw, Math.PI * 2); K[i].hour = K[i - 1].hour + wrap(K[i].hour - K[i - 1].hour, 24); }
-  const T = [0];
-  for (let i = 1; i < K.length; i++) {
-    const a = K[i - 1], b = K[i], d = Math.hypot(b.x - a.x, b.Y - a.Y, b.z - a.z), turn = Math.abs(b.yaw - a.yaw) + Math.abs(b.pitch - a.pitch) + Math.abs(b.roll - a.roll);
-    T.push(T[i - 1] + (2 + 1.1 * Math.sqrt(d) + 1.6 * turn + 0.35 * Math.abs(b.hour - a.hour) + (a.season !== b.season ? 3 : 0)) / ((a.speed || 1) * (speed || 1)));
-  }
+  const way = shape(K), G = way.S, T = [0]; let pace = f.pace;
+  /* a flight with no pace of its own is given one from its length, its changes and the number of its key frames */
+  if (!pace) { let L = 0, t = 0; G.forEach((g, i) => { if (g.L >= STILL) { L += g.L; t += 2 + 1.1 * Math.sqrt(g.L) + change(K[i], K[i + 1]); } }); pace = t ? Math.round(L / t * 100) / 100 || 0.01 : 5; }
+  G.forEach((g, i) => { g.still = g.L < STILL; g.v = g.still ? 0 : pace * speed * (K[i].speed || 1); });
+  G.forEach((g, i) => {
+    if (g.still) g.T = (2 + change(K[i], K[i + 1])) / (speed * (K[i].speed || 1));
+    else {
+      g.w0 = i ? (G[i - 1].v && (G[i - 1].v + g.v) / 2) : g.v; g.w1 = i < G.length - 1 ? (G[i + 1].v && (G[i + 1].v + g.v) / 2) : g.v;
+      const a = g.w0 ? 1.5 : 2.5, b = g.w1 ? 1.5 : 2.5, k = Math.min(1, g.L / (a * (g.w0 + g.v) / 2 + b * (g.w1 + g.v) / 2)); g.r0 = a * k; g.r1 = b * k;
+      g.T = g.r0 + g.r1 + Math.max(0, g.L - g.r0 * (g.w0 + g.v) / 2 - g.r1 * (g.w1 + g.v) / 2) / g.v;
+    }
+    T.push(T[i] + g.T);
+  });
   const D = T[T.length - 1], E = Math.min(2.5, D / 3);
-  return { K, T, D, E, dur: D + E, ...shape(K, T) };
+  return { K, T, D, E, dur: D + E, pace, ...way };
 }
 /* the way through the air, which the timing does not bend: a Bezier curve from each key frame to the next, whose handles
    lie along the tangent at each key frame, a third of the chord to the key frame before or after from it. The tangent is
    that of a curve through the key frames spaced by the chords between them (one-sided at either end), unless the key
    frame has a handle of its own (hand, the offset of its handle toward the next, in metres), when the handle on the other
-   side lies opposite it, so that the way stays smooth. Along each segment the pace eases from that at the key frame at
-   its start to that at its end, where it is the mean of those of the segments either side, while the segment keeps its
-   time */
+   side lies opposite it, so that the way stays smooth. The length along
+   each segment is measured at N points, by which the eye is put at any distance along it */
+const N = 128;
 const V = k => [k.x, k.Y, k.z];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b, f = 1) => [a[0] + b[0] * f, a[1] + b[1] * f, a[2] + b[2] * f], len = a => Math.hypot(a[0], a[1], a[2]);
 function bez(B, t) { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return [0, 1, 2].map(j => a * B[0][j] + b * B[1][j] + c * B[2][j] + d * B[3][j]); }
-function shape(K, T) {
+function shape(K) {
   const n = K.length, c = [], d = [];
   for (let i = 0; i < n - 1; i++) c.push(Math.max(0.01, len(sub(V(K[i + 1]), V(K[i])))));
   for (let j = 0; j < n; j++) { const k = K[j], ho = j < n - 1 ? c[j] : c[j - 1];
     d.push(k.hand ? k.hand.map(v => v * 3 / ho) : j === 0 ? sub(V(K[1]), V(K[0])).map(v => v / c[0]) : j === n - 1 ? sub(V(K[j]), V(K[j - 1])).map(v => v / c[j - 1]) : sub(V(K[j + 1]), V(K[j - 1])).map(v => v / (c[j - 1] + c[j]))); }
-  const S = [], p = [];
+  const S = [];
   for (let i = 0; i < n - 1; i++) {
     const B = [V(K[i]), add(V(K[i]), d[i], c[i] / 3), add(V(K[i + 1]), d[i + 1], -c[i] / 3), V(K[i + 1])], tab = [0]; let q = B[0];
-    for (let k = 1; k <= 32; k++) { const r = bez(B, k / 32); tab.push(tab[k - 1] + len(sub(r, q))); q = r; }
-    S.push({ B, tab, L: tab[32] }); p.push(tab[32] / Math.max(1e-3, T[i + 1] - T[i]));
+    for (let k = 1; k <= N; k++) { const r = bez(B, k / N); tab.push(tab[k - 1] + len(sub(r, q))); q = r; }
+    S.push({ B, tab, L: tab[N] });
   }
-  for (let i = 0; i < n - 1; i++) { const v0 = i ? (p[i - 1] + p[i]) / 2 : p[i], v1 = i < n - 2 ? (p[i] + p[i + 1]) / 2 : p[i], q = Math.max(p[i], 1e-6); S[i].m0 = Math.min(3, v0 / q); S[i].m1 = Math.min(3, v1 / q); }
   return { S, c, d };
 }
 // the point of segment i reached at the fraction s of its time
 function at(P, i, s) {
-  const G = P.S[i], s2 = s * s, s3 = s2 * s, f = clamp(-2 * s3 + 3 * s2 + (s3 - 2 * s2 + s) * G.m0 + (s3 - s2) * G.m1, 0, 1), want = f * G.L, tab = G.tab; let k = 0;
-  if (G.L < 1e-4) return bez(G.B, s); while (k < 31 && tab[k + 1] < want) k++; return bez(G.B, (k + clamp((want - tab[k]) / Math.max(1e-9, tab[k + 1] - tab[k]), 0, 1)) / 32);
+  const G = P.S[i], u = s * G.T, q = G.T - u; if (G.still) return bez(G.B, s * s * (3 - 2 * s));
+  const want = u < G.r0 ? G.w0 * u + (G.v - G.w0) * G.r0 * S(u / G.r0) : q < G.r1 ? G.L - G.w1 * q - (G.v - G.w1) * G.r1 * S(q / G.r1) : G.r0 * (G.w0 + G.v) / 2 + G.v * (u - G.r0), tab = G.tab;
+  let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; if (tab[m] <= want) a = m; else b = m; }
+  return bez(G.B, (a + clamp((want - tab[a]) / Math.max(1e-9, tab[b] - tab[a]), 0, 1)) / N);
 }
 /* the handles of key frame j, before and after it, in the world */
 function handles(P, j) { const n = P.K.length, k = V(P.K[j]); return [j > 0 ? add(k, P.d[j], -P.c[j - 1] / 3) : null, j < n - 1 ? add(k, P.d[j], P.c[j] / 3) : null]; }
@@ -74,10 +90,12 @@ function along(P, t) {
   const { D, E, dur } = P; t = clamp(t, 0, dur); if (E <= 0) return Math.min(t, D);
   return t < E ? E * S(t / E) : t > dur - E ? D - E * S((dur - t) / E) : E / 2 + t - E;
 }
-// a value along the curve through the key frames, for the turning of the view (Catmull-Rom, with the times between them uneven)
+/* a value along the curve through the key frames, for the turning of the view, with the times between them uneven. The
+   slope at each key frame is kept within three times that on either side, and is level where the value turns back, so
+   that the view never swings past a key frame, however short the time on one side of it */
 function curve(P, f, t) {
   const { K, T } = P, n = K.length; let i = 0; while (i < n - 2 && t > T[i + 1]) i++;
-  const h = T[i + 1] - T[i], s = clamp((t - T[i]) / h, 0, 1), m = j => { const a = Math.max(0, j - 1), b = Math.min(n - 1, j + 1); return (f(K[b]) - f(K[a])) / (T[b] - T[a]); };
+  const h = T[i + 1] - T[i], s = clamp((t - T[i]) / h, 0, 1), g = j => (f(K[j + 1]) - f(K[j])) / (T[j + 1] - T[j]), m = j => { if (j === 0) return g(0); if (j === n - 1) return g(n - 2); const p = g(j - 1), q = g(j), a = T[j] - T[j - 1], b = T[j + 1] - T[j]; return p * q <= 0 ? 0 : Math.sign(p) * Math.min(Math.abs(p * b + q * a) / (a + b), 3 * Math.abs(p), 3 * Math.abs(q)); };
   const s2 = s * s, s3 = s2 * s; return (2 * s3 - 3 * s2 + 1) * f(K[i]) + (s3 - 2 * s2 + s) * h * m(i) + (3 * s2 - 2 * s3) * f(K[i + 1]) + (s3 - s2) * h * m(i + 1);
 }
 // the moment of the playing at which the curve reaches the time u
@@ -94,7 +112,7 @@ export function createFlight(o) {
 #flight button{font:inherit;color:inherit;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:3px;padding:4px 10px;min-height:30px;cursor:pointer}#flight button:disabled{opacity:.4;cursor:default}
 #flight.edit{left:0;right:0;margin:0 auto;width:max-content;transform:none;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);box-sizing:border-box;padding:6px 8px;row-gap:6px}#flight.edit .n{min-width:8.4em;text-align:center;font-variant-numeric:tabular-nums}
 #flight .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}#flight label{display:flex;align-items:center;gap:6px;color:var(--dim)}#flight input[type=range]{width:110px}
-#flight output{min-width:3.1em;color:var(--fg,#eee);font-variant-numeric:tabular-nums}#flight.edit b{margin:0;font-variant-numeric:tabular-nums}
+#flight output{min-width:4.3em;color:var(--fg,#eee);font-variant-numeric:tabular-nums}#flight.edit b{margin:0;font-variant-numeric:tabular-nums}
 #flightDock{--mapw:clamp(150px,24vmin,250px)}#flightDock[hidden]{display:none}#flightDock .tl,#flightDock .map{position:fixed;z-index:5;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);box-sizing:border-box}
 #flightDock .tl{left:16px;right:calc(var(--mapw) + 28px);height:54px;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--dim)}#flightDock .tl .a{color:var(--fg,#eee)}#flightDock .tl canvas{flex:1;min-width:0;height:46px;cursor:ew-resize;touch-action:none}
 #flightDock .map{right:16px;width:var(--mapw);height:var(--mapw);overflow:hidden}#flightDock .map canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}@media(max-width:640px){#flightDock .tl{right:16px}#flightDock .map{bottom:82px}}
@@ -106,33 +124,40 @@ export function createFlight(o) {
   const busy = () => !!(rec || play || film || ed), changed = () => { o.onChange?.(busy()); if (!busy()) o.prepare?.(null); }, ready = f => o.prepare?.([...new Set(f.keys.map(k => k.season))]);   /* the leaves of every season in a flight, made before it begins */
   const mmss = t => { const d = Math.round(t); return `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`; };
 
+  /* the view from here, as a key frame or as the place to come back to: under the water the eye is on its own, neither on foot nor in flight, and the level the water is set to is kept as well */
+  const here = () => ({ ...o.place(), roll: me.roll || 0, eye: me.eye, swim: !!me.swim, level: o.level() });
+
   /* ---------- recording ---------- */
   function start() {
     if (busy() || !o.allowed()) return; rec = { keys: [], poster: null };
     show('<i class="dot"></i><span>Recording</span><b></b><button data-f="key">Key frame</button><button data-f="end">Finish</button><button data-f="drop">Discard</button>'); count(); changed();
   }
   function key() {
-    if (!rec) return; const p = o.place(); rec.keys.push({ ...p, roll: me.roll || 0, eye: me.eye }); count(); o.shutter?.(); o.note(`Key frame ${rec.keys.length}`);
+    if (!rec) return; rec.keys.push(here()); count(); o.shutter?.(); o.note(`Key frame ${rec.keys.length}`);
     if (rec.keys.length === 1) rec.poster = o.capture().catch(() => null);
   }
   async function finish(drop) {
     if (!rec) return; const r = rec; rec = null; hide(); changed();
     if (drop) return o.note('Flight discarded'); if (r.keys.length < 2) return o.note(r.keys.length ? 'A flight needs a second key frame' : 'Flight discarded');
     const c = await r.poster; if (!c) return o.note('The flight could not be kept');
-    c.photo = { ...c.photo, flight: { v: 1, keys: r.keys, speed: 1, dur: plan(r.keys).dur } }; o.keep(c); o.note('Flight kept in the gallery');
+    const P = plan(r); c.photo = { ...c.photo, flight: { v: 1, keys: r.keys, speed: 1, pace: P.pace, dur: P.dur } }; o.keep(c); o.note('Flight kept in the gallery');
   }
 
   /* ---------- the eye and the conditions at a moment of a flight ---------- */
-  // where the eye is at a time u along the curve: between two key frames made on foot it keeps to the ground, and in flight it keeps above it
+  /* where the eye is at a time u along the curve. Between two key frames made on foot it keeps to the ground, or to the
+     height at which one floats in deep water. Otherwise it is free, over the water and under it, and keeps only clear of the
+     ground: by 0.9 m, or by less where its key frames are nearer the ground than that, as on the bed of a lake */
+  const onFoot = k => !k.fly && !(k.swim ?? (k.eye < 0.31)), footing = (x, z, g) => Math.max(g, (o.water.levelAt(x, z)?.y ?? -1e9) - 1.25);
+  const clearOf = k => { const g = o.ground.heightAt(k.x, k.z); return g === null ? 0.9 : clamp(k.Y - g, 0.25, 0.9); };
   function spot(P, u) {
     const [i, s] = segment(P, u), a = P.K[i], b = P.K[i + 1], [x, Y0, z] = at(P, i, s), g = o.ground.heightAt(x, z);
-    let Y = Y0; if (g !== null) Y = !a.fly && !b.fly ? g + lerp(a.Y - a.y, b.Y - b.y, s) : Math.max(Y, g + 0.9);
+    let Y = Y0; if (g !== null) Y = onFoot(a) && onFoot(b) ? footing(x, z, g) + lerp(a.Y - a.y, b.Y - b.y, s) : Y > g + 0.9 ? Y : Math.max(Y, g + lerp(clearOf(a), clearOf(b), s));
     return { i, s, a, b, x, Y, z };
   }
   function pose(P, t) {
     const u = along(P, t), { i, s, a, b, x, Y, z } = spot(P, u);
-    Object.assign(me, { x, z, y: Y - me.eye, yaw: curve(P, k => k.yaw, u), pitch: curve(P, k => k.pitch, u), roll: curve(P, k => k.roll, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
-    o.setHour(((lerp(a.hour, b.hour, s) % 24) + 24) % 24);
+    Object.assign(me, { x, z, y: Y - 1.65, eye: 1.65, swim: false, crouch: false, yaw: curve(P, k => k.yaw, u), pitch: curve(P, k => k.pitch, u), roll: curve(P, k => k.roll, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
+    o.setHour(((lerp(a.hour, b.hour, s) % 24) + 24) % 24); if (a.level !== undefined && b.level !== undefined) o.setLevel(lerp(a.level, b.level, s));
     const w = o.weather, A = a.weather, B = b.weather; for (const k of new Set([...Object.keys(A.now), ...Object.keys(B.now)])) { const u = A.now[k] ?? B.now[k], v = B.now[k] ?? A.now[k]; if (typeof u === 'number' && typeof v === 'number') w.now[k] = lerp(u, v, s); }
     for (const k of GROUND) w[k] = lerp(A[k] ?? 0, B[k] ?? 0, s); w.lie = null;   /* the snow of the flight itself, whatever is set in the menu; the setting comes back with the place one came from */
     w.dir = A.dir + wrap(B.dir - A.dir, Math.PI * 2) * s; const near = s < 0.5 ? A : B; w.manual = near.manual; w.kind = near.kind; w.end = 1e9;
@@ -140,7 +165,7 @@ export function createFlight(o) {
     return { i, s, moving: a.hour !== b.hour || a.season !== b.season || JSON.stringify(A.now) !== JSON.stringify(B.now) };
   }
   // where the flight began, as a place to arrive at
-  const first = P => { const k = P.K[0]; return { ...k, y: k.Y - me.eye, hour: ((k.hour % 24) + 24) % 24, fly: true }; };
+  const first = P => { const k = P.K[0]; return { ...k, y: k.Y - 1.65, eye: 1.65, swim: false, hour: ((k.hour % 24) + 24) % 24, fly: true }; };
 
   /* ---------- playing ---------- */
   /* a flight recorded in another land is played (or filmed, or edited) there: the page is made again with that land's seed, and the flight begins once it is built */
@@ -148,7 +173,7 @@ export function createFlight(o) {
   /* back: the flight is being edited, and plays from where it was paused, or else from the chosen key frame; it is
      paused again with Space, or at its end, and the editing goes on from there */
   async function playFlight(f, pic, back) {
-    if (rec || play || film || !f?.keys?.length || foreign(f, null, pic)) return; const P = plan(f.keys, f.speed); saved = o.place(); play = { P, t: 0, ready: false, sky: false, back }; changed();
+    if (rec || play || film || !f?.keys?.length || foreign(f, null, pic)) return; const P = plan(f); saved = here(); play = { P, t: 0, ready: false, sky: false, back }; changed();
     view.hidden = true; if (back) sync(); else { show('<button data-f="stay">Stay here</button><button data-f="stop">Stop</button>'); hud.className = 'play'; }
     await ready(f); if (!play) return;
     if (back && ed.t != null) play.t = ed.t;
@@ -175,11 +200,11 @@ export function createFlight(o) {
 
   /* ---------- the film ---------- */
   async function filmOf(f, kind, pic) {
-    if (busy() || !f?.keys?.length || foreign(f, kind, pic)) return; const P = plan(f.keys, f.speed), fps = kind === 'gif' ? 10 : 30, N = Math.ceil(P.dur * fps) + 1; saved = o.place(); film = { cancel: false }; changed();
+    if (busy() || !f?.keys?.length || foreign(f, kind, pic)) return; const P = plan(f), fps = kind === 'gif' ? 10 : 30, N = Math.ceil(P.dur * fps) + 1; saved = here(); film = { cancel: false }; changed();
     show(`<span>${kind === 'gif' ? 'Making the GIF' : 'Making the film'}</span><div class="bar"><i></i></div><b>0 %</b><button data-f="cancel">Cancel</button>`); const bar = hud.querySelector('.bar i'), pc = hud.querySelector('b');
     let w = null, blob = null;
     try {
-      o.fixRes(true); await ready(f); await o.arrive(first(P));
+      o.best(true); await ready(f); await o.arrive(first(P));
       const src = o.canvas, big = kind === 'gif' ? 480 : 1920, k = Math.min(1, big / Math.max(src.width, src.height)), W = Math.max(2, Math.round(src.width * k / 2) * 2), H = Math.max(2, Math.round(src.height * k / 2) * 2);
       const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d', { willReadFrequently: kind === 'gif' }); g.imageSmoothingQuality = 'high';
       w = kind === 'gif' ? gifWriter(W, H, fps) : await mp4Writer(W, H, fps);
@@ -191,7 +216,7 @@ export function createFlight(o) {
       }
       if (!film.cancel) blob = await w.end(); else w.cancel();
     } catch (e) { console.warn('The film could not be made:', e); o.note(e.message || 'The film could not be made'); w?.cancel(); }
-    film = null; hide(); o.fixRes(false); await o.arrive(saved); saved = null; changed();
+    film = null; hide(); o.best(false); await o.arrive(saved); saved = null; changed();
     if (blob) { const d = new Date(), p = n => String(n).padStart(2, '0'), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `roam-flight-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${kind === 'gif' ? 'gif' : 'mp4'}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); o.note(kind === 'gif' ? 'GIF saved to Downloads' : 'Film saved to Downloads'); }
   }
 
@@ -212,19 +237,19 @@ export function createFlight(o) {
   const dock = document.createElement('div'); dock.id = 'flightDock'; dock.hidden = true; document.body.append(dock);
   dock.innerHTML = '<div class="tl"><span class="a"></span><canvas aria-label="Timeline"></canvas><span class="b"></span></div><div class="map"><canvas aria-label="Map of the flight"></canvas></div>';
   const tlc = dock.querySelector('.tl canvas'), mapc = dock.querySelector('.map canvas'), tlA = dock.querySelector('.tl .a'), tlB = dock.querySelector('.tl .b');
-  const times = v => (v < 1 ? v.toFixed(2) : v.toFixed(1)).replace(/\.?0+$/, '') + '×';
+  const times = v => (v < 1 ? v.toFixed(2) : v.toFixed(1)).replace(/\.?0+$/, '') + '×', pace = v => (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ' m/s';
   async function edit(f, pic, id) {
     if (rec || play || film || !f?.keys?.length) return; if (ed) quit(); if (foreign(f, 'edit', pic, id)) return;
-    ed = { f: { ...f, keys: f.keys.map(k => ({ ...k })), speed: f.speed || 1 }, id, sel: 0, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap() };
+    ed = { f: { ...f, keys: f.keys.map(k => ({ ...k })), speed: f.speed || 1, pace: plan(f).pace }, id, sel: 0, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap() };
     replan(); showEdit(); changed(); document.exitPointerLock?.(); await goTo(0);
   }
-  function replan() { ed.P = plan(ed.f.keys, ed.f.speed); ed.f.dur = ed.P.dur; ed.path = null; ed.t = null; ed.map = null; }
+  function replan() { ed.P = plan(ed.f); ed.f.dur = ed.P.dur; ed.path = null; ed.t = null; ed.map = null; }
   function save(poster) { if (ed && ed.id != null) o.save?.(ed.id, JSON.parse(JSON.stringify(ed.f)), poster); }
   function showEdit() {
     show(`<button data-f="prev" title="Previous key frame (Page Down)" aria-label="Previous key frame">‹</button><span class="n"></span><button data-f="next" title="Next key frame (Page Up)" aria-label="Next key frame">›</button><i class="sep"></i>`
       + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here, after the chosen one or at the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i>`
-      + `<label title="The speed from this key frame to the next">Segment<input type="range" data-s="seg" min="-2" max="2" step="0.05"><output></output></label>`
-      + `<label title="The speed of the whole flight">Flight<input type="range" data-s="all" min="-2" max="2" step="0.05"><output></output></label><b title="The length of the flight"></b><i class="sep"></i>`
+      + `<label title="The velocity from this key frame to the next">Segment<input type="range" data-s="seg" min="-2" max="2" step="0.05"><output></output></label>`
+      + `<label title="The velocity of the whole flight">Flight<input type="range" data-s="all" min="-2" max="2" step="0.05"><output></output></label><b title="The length of the flight"></b><i class="sep"></i>`
       + `<button data-f="try" title="Play or pause the flight (Space)">Play</button><button data-f="done" title="Finish editing (Escape)">Done</button>`);
     hud.className = 'edit'; sync();
   }
@@ -236,7 +261,7 @@ export function createFlight(o) {
     const i = ed.sel, mid = ed.t != null, sv = ed.f.keys[i].speed || 1, seg = q('[data-s=seg]'), all = q('[data-s=all]');
     q('.n').textContent = mid ? `Between ${i + 1} and ${i + 2}` : `Key frame ${i + 1} of ${n}`; q('[data-f=prev]').disabled = i === 0 && !mid; q('[data-f=next]').disabled = i === n - 1;
     q('[data-f=del]').disabled = n <= 2 || mid; q('[data-f=swap]').disabled = mid; q('[data-f=try]').textContent = 'Play';
-    seg.disabled = i === n - 1; seg.value = Math.log2(sv); all.value = Math.log2(ed.f.speed); seg.nextElementSibling.textContent = i === n - 1 ? '–' : times(sv); all.nextElementSibling.textContent = times(ed.f.speed); q('b').textContent = mmss(ed.P.dur);
+    seg.disabled = i === n - 1; seg.value = Math.log2(sv); all.value = Math.log2(ed.f.speed); seg.nextElementSibling.textContent = i === n - 1 ? '–' : ed.P.S[i].still ? times(sv) : pace(ed.P.S[i].v); all.nextElementSibling.textContent = pace(ed.P.pace * ed.f.speed); q('b').textContent = mmss(ed.P.dur);
   }
   async function goTo(i) {
     if (!ed || i < 0 || i >= ed.f.keys.length) return; ed.sel = i; ed.t = null; sync(); const k = ed.f.keys[i];
@@ -245,14 +270,14 @@ export function createFlight(o) {
   }
   const prev = () => ed.t != null ? goTo(ed.sel) : goTo(ed.sel - 1), next = () => goTo(ed.sel + 1);
   function replace() {
-    if (!ed || ed.t != null) return; const i = ed.sel, old = ed.f.keys[i]; const k = ed.f.keys[i] = { ...o.place(), roll: me.roll || 0, eye: me.eye, ...(old.speed ? { speed: old.speed } : {}) };
+    if (!ed || ed.t != null) return; const i = ed.sel, old = ed.f.keys[i]; const k = ed.f.keys[i] = { ...here(), ...(old.speed ? { speed: old.speed } : {}) };
     ed.born.set(k, performance.now()); replan(); sync(); o.shutter?.(); o.note(`Key frame ${i + 1} replaced`);
     if (i === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
   // a new key frame from the view here: at the playhead when it lies between two, otherwise after the chosen one (or before it)
   function insert(before) {
     if (!ed) return; const at = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[0] + 1 : before ? ed.sel : ed.sel + 1, from = ed.f.keys[Math.max(0, at - 1)];
-    const k = { ...o.place(), roll: me.roll || 0, eye: me.eye, ...(from.speed ? { speed: from.speed } : {}) };   /* both halves of a divided segment keep its speed */
+    const k = { ...here(), ...(from.speed ? { speed: from.speed } : {}) };   /* both halves of a divided segment keep its speed */
     ed.f.keys.splice(at, 0, k); ed.born.set(k, performance.now()); ed.sel = at; replan(); sync(); o.shutter?.(); o.note(`Key frame ${at + 1} inserted`);
     if (at === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
@@ -266,7 +291,7 @@ export function createFlight(o) {
     ed.f.keys[j].hand = d.map(v => Math.round(v * ho / 3 * 100) / 100); reshape();
   }
   function unbend(j) { if (!ed.f.keys[j]?.hand) return; delete ed.f.keys[j].hand; reshape(); save(); o.note(`The path through key frame ${j + 1} follows itself again`); }
-  function reshape() { const t = ed.t; ed.P = plan(ed.f.keys, ed.f.speed); ed.f.dur = ed.P.dur; ed.path = null; ed.t = t == null ? null : Math.min(t, ed.P.dur); }
+  function reshape() { const t = ed.t; ed.P = plan(ed.f); ed.f.dur = ed.P.dur; ed.path = null; ed.t = t == null ? null : Math.min(t, ed.P.dur); }
   const bendable = () => ed && !play && !film && ed.t == null;
   function quit() { if (!ed) return; ed = null; hide(); view.hidden = true; dock.hidden = true; o.canvas.style.cursor = ''; changed(); }
   function preview() { if (!ed || play) return; if (head() >= ed.P.dur - 0.05) { ed.sel = 0; ed.t = null; } playFlight(ed.f, null, true); }   /* from its end the flight is played again from the beginning */
@@ -480,7 +505,7 @@ export function createFlight(o) {
     if (play) { hud.classList.add('show'); clearTimeout(shown); shown = setTimeout(() => hud.classList.remove('show'), 2500); }
   }, { capture: true, passive: false });
 
-  return { start, finish, step, stay, stop, plan, edit, paint,
+  return { start, finish, step, stay, stop, plan, moment, edit, paint, where: (P, t) => { const u = along(P, t); return { ...spot(P, u), yaw: curve(P, k => k.yaw, u) }; },
     play: (f, pic) => { quit(); return playFlight(f, pic); }, film: (f, kind, pic) => { quit(); return filmOf(f, kind, pic); },
     get recording() { return !!rec; }, get playing() { return !!play; }, get exporting() { return !!film; }, get editing() { return !!ed; }, get editor() { return ed; }, get busy() { return busy(); }, get sky() { return !!(play?.sky || film); } };
 }
