@@ -541,24 +541,26 @@ export function createFlight(o) {
     g2.setTransform(r, 0, 0, r, 0, 0); g2.clearRect(0, 0, W, H);
     const M = o.camera.projectionMatrix.clone().multiply(o.camera.matrixWorldInverse).elements, [ox, oz] = o.origin();
     const at = (x, y, z) => { x -= ox; z -= oz; const w = M[3] * x + M[7] * y + M[11] * z + M[15]; return w < 0.05 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * W, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * H, w]; };
+    /* the path and all that is drawn on it is whole as far as 25 m from the eye, and fades from there to nothing at 50 m; the map shows the rest */
+    const eye = o.camera.position, near = (x, y, z) => clamp((50 - Math.hypot(x - ox - eye.x, y - eye.y, z - oz - eye.z)) / 25, 0, 1);
     const pts = ed.path.line.map(q => [at(q[0], q[1], q[2]), q[3]]);
     look(ed.path.line, pts, at, W, H);
-    /* the line in runs, each wholly in view or wholly hidden, and of one colour; a hidden run is drawn as a row of dots */
+    /* the line in runs, each wholly in view or wholly hidden, of one colour and one strength; a hidden run is drawn as a row of dots */
     const runs = [], seen = ed.seen?.count.length === pts.length - 1 ? ed.seen : null; let run = null;
     for (let j = 1; j < pts.length; j++) {
       const a = pts[j - 1][0], b = pts[j][0]; if (!a || !b) { run = null; continue; } const gold = pts[j - 1][1] === ed.sel && ed.t == null, c = seen ? seen.count[j - 1] : 1, p = ed.path.line[j - 1], q = ed.path.line[j]; let was = a;
-      for (let m = 0; m < c; m++) { const on = !seen || !!seen.vis[seen.from[j - 1] + m], f = (m + 1) / c, e = m === c - 1 ? b : at(lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)); if (!e) { run = null; continue; } if (!run || run.on !== on || run.gold !== gold) runs.push(run = { on, gold, pts: [was] }); run.pts.push(e); was = e; }
+      for (let m = 0; m < c; m++) { const on = !seen || !!seen.vis[seen.from[j - 1] + m], f = (m + 1) / c, e = m === c - 1 ? b : at(lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)); const mid = (m + 0.5) / c, a = Math.ceil(near(lerp(p[0], q[0], mid), lerp(p[1], q[1], mid), lerp(p[2], q[2], mid)) * 12) / 12; if (!e || !a) { run = null; if (e) was = e; continue; } if (!run || run.on !== on || run.gold !== gold || run.a !== a) runs.push(run = { on, gold, a, pts: [was], len: 0, from: run && !run.on && !on ? run.from + run.len : 0 }); run.pts.push(e); run.len += Math.hypot(e[0] - was[0], e[1] - was[1]); was = e; }
     }
-    const stroke = (wd, col, which, dots) => { g2.lineWidth = wd; g2.strokeStyle = col; g2.setLineDash(dots ? [0, 9] : []); for (const r of runs) if (which(r)) { g2.beginPath(); r.pts.forEach((p, i) => i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1])); g2.stroke(); } g2.setLineDash([]); };
+    const stroke = (wd, col, which, dots) => { g2.lineWidth = wd; g2.strokeStyle = col; g2.setLineDash(dots ? [0, 9] : []); g2.lineCap = dots ? 'round' : 'butt'; for (const r of runs) if (which(r)) { g2.globalAlpha = r.a; g2.lineDashOffset = dots ? r.from : 0; g2.beginPath(); r.pts.forEach((p, i) => i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1])); g2.stroke(); } g2.setLineDash([]); g2.globalAlpha = 1; g2.lineCap = 'round'; };
     g2.lineJoin = g2.lineCap = 'round';
     stroke(5.4, 'rgba(0,0,0,.4)', r => !r.on, true); stroke(3.2, 'rgba(255,255,255,.85)', r => !r.on && !r.gold, true); stroke(3.8, 'rgba(240,210,100,.95)', r => !r.on && r.gold, true);
     stroke(4.5, 'rgba(0,0,0,.32)', r => r.on); stroke(1.8, 'rgba(255,255,255,.8)', r => r.on && !r.gold); stroke(2.8, '#e8c95a', r => r.on && r.gold);
     g2.fillStyle = 'rgba(255,255,255,.9)'; g2.strokeStyle = 'rgba(0,0,0,.4)'; g2.lineWidth = 1;
-    for (const q of ed.path.ticks) { const p = at(q[0], q[1], q[2]); if (!p || !inView(q[3])) continue; g2.beginPath(); g2.arc(p[0], p[1], 2, 0, Math.PI * 2); g2.fill(); g2.stroke(); }
-    for (const q of motes()) { const p = at(q[0], q[1], q[2]); if (p && p[2] > 1.5) glow(g2, p[0], p[1], clamp(90 / p[2], 2.2, 5), q[3] * (inView(q[4]) ? 1 : 0.35)); }   /* the motes, nearer ones larger */
+    for (const q of ed.path.ticks) { const p = at(q[0], q[1], q[2]); const a = near(q[0], q[1], q[2]); if (!p || !a || !inView(q[3])) continue; g2.globalAlpha = a; g2.beginPath(); g2.arc(p[0], p[1], 2, 0, Math.PI * 2); g2.fill(); g2.stroke(); }
+    g2.globalAlpha = 1; for (const q of motes()) { const p = at(q[0], q[1], q[2]); q[3] *= near(q[0], q[1], q[2]); if (p && p[2] > 1.5 && q[3] > 0) glow(g2, p[0], p[1], clamp(90 / p[2], 2.2, 5), q[3] * (inView(q[4]) ? 1 : 0.35)); }   /* the motes, nearer ones larger */
     ed.marks = []; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = '600 10px system-ui, sans-serif';
     ed.f.keys.forEach((k0, i) => {
-      const k = { ...k0, ...turned(ed.P, ed.P.T[i], k0) }, Y = k.y + (k.eye ?? 1.65), p = at(k.x, Y, k.z); if (!p) return; const cp = Math.cos(k.pitch), q = at(k.x - Math.sin(k.yaw) * cp * 4, Y + Math.sin(k.pitch) * 4, k.z - Math.cos(k.yaw) * cp * 4), sel = i === ed.sel && ed.t == null, R = sel ? 10 : 8;
+      const k = { ...k0, ...turned(ed.P, ed.P.T[i], k0) }, Y = k.y + (k.eye ?? 1.65), p = at(k.x, Y, k.z), a = near(k.x, Y, k.z); if (!p || a < 0.04) return; g2.globalAlpha = a; const cp = Math.cos(k.pitch), q = at(k.x - Math.sin(k.yaw) * cp * 4, Y + Math.sin(k.pitch) * 4, k.z - Math.cos(k.yaw) * cp * 4), sel = i === ed.sel && ed.t == null, R = sel ? 10 : 8;
       pulse(g2, k0, p[0], p[1]);
       if (q) { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy); if (L > 1) { const s = Math.min(L, 30) / L, ex = p[0] + dx * s, ey = p[1] + dy * s, ux = dx / L, uy = dy / L;
         g2.strokeStyle = 'rgba(0,0,0,.35)'; g2.lineWidth = 4; g2.beginPath(); g2.moveTo(p[0], p[1]); g2.lineTo(ex, ey); g2.stroke();
@@ -566,7 +568,7 @@ export function createFlight(o) {
       g2.beginPath(); g2.arc(p[0], p[1], R, 0, Math.PI * 2); g2.fillStyle = sel ? '#e8c95a' : 'rgba(24,24,24,.6)'; g2.fill(); g2.lineWidth = 1.6; g2.strokeStyle = sel ? '#fff8e0' : '#fff'; g2.stroke();
       g2.fillStyle = sel ? '#1d1a10' : '#fff'; g2.fillText(String(i + 1), p[0], p[1] + 0.5); ed.marks.push([i, p[0], p[1]]);
     });
-    ed.hmarks = []; if (bendable()) { const j = ed.sel, k = ed.P.K[j], p = at(k.x, k.Y, k.z); handles(ed.P, j).forEach((h, which) => { const q = h && at(h[0], h[1], h[2]); if (!q) return; knob(g2, p || q, q, !!ed.f.keys[j].hand);   /* standing at the key frame, its handle ahead is still shown */ ed.hmarks.push([which, q[0], q[1]]); }); }
+    g2.globalAlpha = 1; ed.hmarks = []; if (bendable()) { const j = ed.sel, k = ed.P.K[j], p = at(k.x, k.Y, k.z); handles(ed.P, j).forEach((h, which) => { const q = h && at(h[0], h[1], h[2]), a = h && near(h[0], h[1], h[2]); if (!q || a < 0.04) return; g2.globalAlpha = a; knob(g2, p || q, q, !!ed.f.keys[j].hand);   /* standing at the key frame, its handle ahead is still shown */ ed.hmarks.push([which, q[0], q[1]]); }); g2.globalAlpha = 1; }
   }
 
   /* the timeline and the map under the pointer: a key frame is chosen with a click, and a drag moves the playhead (on the map, along the path) */
