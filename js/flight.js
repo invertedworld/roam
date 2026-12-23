@@ -361,9 +361,11 @@ export function createFlight(o) {
     for (let t = 1; t < P.dur - 0.5; t++) { const p = spot(P, along(P, t)); ticks.push([p.x, p.Y, p.z, (p.i + p.s) * 40]); }
     ed.path = { line, ticks };
   }
-  // the motes: one every two seconds of the playing, each where the eye would be that long after the last
-  const motes = () => { const P = ed.P, c = performance.now() / 1000, out = []; for (let k = 0; k < Math.ceil(P.dur / 2); k++) { const t = (c + k * 2) % P.dur, u = along(P, t); const [i, s] = segment(P, u); out.push([...at(P, i, s), Math.min(1, t / 0.8, (P.dur - t) / 0.8), (i + s) * 40]); } return out; };
-  const glow = (g, x, y, r, a) => { const G = g.createRadialGradient(x, y, 0, x, y, r * 3); G.addColorStop(0, `rgba(255,244,200,${a})`); G.addColorStop(0.3, `rgba(240,200,90,${a * 0.55})`); G.addColorStop(1, 'rgba(240,200,90,0)'); g.fillStyle = G; g.beginPath(); g.arc(x, y, r * 3, 0, Math.PI * 2); g.fill(); };
+  // the motes: one every two seconds of the playing, each where the eye would be that long after the last, or with most given only every so many of them, so that a long flight has no more than that
+  const motes = (most = Infinity) => { const P = ed.P, c = performance.now() / 1000, out = []; const n = Math.ceil(P.dur / 2), by = Math.max(1, Math.ceil(n / most)); for (let k = 0; k < n; k += by) { const t = (c + k * 2) % P.dur, u = along(P, t); const [i, s] = segment(P, u); out.push([...at(P, i, s), Math.min(1, t / 0.8, (P.dur - t) / 0.8), (i + s) * 40]); } return out; };
+  /* a glow is one small picture, made once: Safari takes long over a gradient made afresh for each */
+  const spark = document.createElement('canvas'); spark.width = spark.height = 64; { const g = spark.getContext('2d'), G = g.createRadialGradient(32, 32, 0, 32, 32, 32); G.addColorStop(0, 'rgba(255,244,200,1)'); G.addColorStop(0.3, 'rgba(240,200,90,.55)'); G.addColorStop(1, 'rgba(240,200,90,0)'); g.fillStyle = G; g.fillRect(0, 0, 64, 64); }
+  const glow = (g, x, y, r, a) => { const was = g.globalAlpha; g.globalAlpha = was * clamp(a, 0, 1); g.drawImage(spark, x - r * 3, y - r * 3, r * 6, r * 6); g.globalAlpha = was; };
   const knob = (g, p, q, own) => { g.setLineDash([5, 4]); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.lineWidth = 1.4; g.strokeStyle = '#fff3c4'; g.stroke(); g.setLineDash([]);
     g.beginPath(); g.moveTo(q[0], q[1] - 6); g.lineTo(q[0] + 6, q[1]); g.lineTo(q[0], q[1] + 6); g.lineTo(q[0] - 6, q[1]); g.closePath(); g.fillStyle = own ? '#e8c95a' : '#fff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke(); };
   const pulse = (g, k, x, y) => { const b = ed.born.get(k); if (!b) return; const a = (performance.now() - b) / 900; if (a >= 1) return; g.strokeStyle = `rgba(232,201,90,${1 - a})`; g.lineWidth = 2.5 * (1 - a) + 0.5; g.beginPath(); g.arc(x, y, 9 + a * 34, 0, Math.PI * 2); g.stroke(); };
@@ -535,7 +537,7 @@ export function createFlight(o) {
     g.clearRect(0, 0, S, S); g.drawImage(m.bg, 0, 0, S, S); g.lineJoin = g.lineCap = 'round';
     const L = ed.path.line.map(q => [...M(q[0], q[2]), q[3]]), sel = play ? -1 : ed.sel, line = (wd, col, which) => { g.lineWidth = wd; g.strokeStyle = col; g.beginPath(); for (let j = 1; j < L.length; j++) if (which(L[j - 1][2])) { g.moveTo(L[j - 1][0], L[j - 1][1]); g.lineTo(L[j][0], L[j][1]); } g.stroke(); };
     line(4, 'rgba(0,0,0,.35)', () => true); line(1.8, 'rgba(255,255,255,.9)', i => i !== sel); line(2.6, '#e8c95a', i => i === sel);
-    for (const q of motes()) { const [x, y] = M(q[0], q[2]); glow(g, x, y, 1.6, 0.9 * q[3]); }
+    for (const q of motes(60)) { const [x, y] = M(q[0], q[2]); glow(g, x, y, 1.6, 0.9 * q[3]); }
     // the eye, with the breadth of its view
     let [ex, ey] = M(me.x, me.z); ex = clamp(ex, 6, S - 6); ey = clamp(ey, 6, S - 6); const a = Math.atan2(-Math.cos(me.yaw), -Math.sin(me.yaw)), w = Math.atan(Math.tan((o.camera.fov * Math.PI / 180) / 2) * o.camera.aspect);
     const F = g.createRadialGradient(ex, ey, 0, ex, ey, 30); F.addColorStop(0, 'rgba(255,240,190,.55)'); F.addColorStop(1, 'rgba(255,240,190,0)'); g.fillStyle = F; g.beginPath(); g.moveTo(ex, ey); g.arc(ex, ey, 30, a - w, a + w); g.closePath(); g.fill();
