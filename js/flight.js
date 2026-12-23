@@ -398,8 +398,9 @@ export function createFlight(o) {
   /* The lanes, beneath the timeline and to the same scale: the way along the path from left to right, and upward the speed,
      from 0.1 to 50 m/s on a logarithmic scale, or an angle added to the pitch, the roll or the yaw of the view. One lane at
      a time is open, and is edited; a press on another opens that. A node is dragged up and down and from side to side,
-     between those on either side of it, and holds to the lane's middle value unless Shift is down; the lane is dragged up
-     and down as a whole by its line, with a node made at its start and its end if it has none; a double click makes a node,
+     between those on either side of it, and holds to the lane's middle value unless Shift is down; the line
+     between two nodes is dragged up and down with the node at each end of it, the rest staying as it is, and an empty lane is
+     dragged as a whole, a node being made at its start and its end; a double click makes a node,
      or takes away the one beneath it. A click on a node picks it, and a drag over the lane away from the line picks all
      within its range (with Shift, besides those picked already); the nodes picked are dragged together, and Backspace takes
      them away. While an angle is changed the view is that at the node, or at the playhead */
@@ -411,6 +412,8 @@ export function createFlight(o) {
   const geom = l => { const b = l.cv.getBoundingClientRect(), top = l === open ? 9 : 5, H = b.height - 2 * top; return { b, H, X: u => wayX(u, b.width), U: x => wayU(x, b.width), Y: v => top + (1 - l.up(v)) * H, N: y => clamp(1 - (y - top) / H, 0, 1) }; };
   const nodeAt = (x, y, near = 10) => { const { X, Y } = geom(open), Q = open.get(); let b = -1; for (let i = 0; i < Q.length; i++) { const d = Math.hypot(X(wayTo(ed.P, Q[i][0])) - x, Y(Q[i][1]) - y); if (d <= near) { near = d; b = i; } } return b; };
   const onLine = (x, y, near = 8) => { const { U, Y } = geom(open); return Math.abs(Y(open.at(ed.P, U(x))) - y) <= near; };
+  // the part of the line at u along the way: the numbers of the nodes before and after it, of which there is but one beyond the first or the last
+  const part = u => { const Q = open.get(); if (!Q.length) return [0, 1]; let b = Q.findIndex(q => wayTo(ed.P, q[0]) > u); if (b < 0) b = Q.length; return [b - 1, b].filter(j => j >= 0 && j < Q.length); };
   // the nodes picked are taken away; without any, once a lane has been worked on, nothing else is deleted until a key frame is chosen
   function unpick() { if (!ed.picked.size) return ed.onLane; const l = open; l.set(l.get().filter((q, i) => !ed.picked.has(i))); ed.picked.clear(); ed.over = null; reshape(); if (l.key !== 'speed') { scrub(along(ed.P, head()), 1e-6); settle(); } sync(); save(); return true; }
   function paintLane(l) {
@@ -420,7 +423,8 @@ export function createFlight(o) {
     if (big && ed.range) { const [a, b] = ed.range, x = clamp(Math.min(a, b), pad, W - pad), w = clamp(Math.max(a, b), pad, W - pad) - x; g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, 2, w, H - 4); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x, 2, 1, H - 4); g.fillRect(x + w - 1, 2, 1, H - 4); }
     const pts = []; if (l.key === 'speed' || Q.length < 2) { const N = Q.length ? Q.map(([p, v]) => [wayTo(P, p), v]) : [[0, l.mid]]; pts.push([0, N[0][1]], ...N, [end, N[N.length - 1][1]]); } else { const us = Q.map(q => wayTo(P, q[0])), n = Math.ceil(W / 4); for (let i = 0; i <= n; i++) us.push(end * Math.min(1, ed.win[0] + ed.win[1] * i / n)); us.sort((a, b) => a - b); for (const u of us) pts.push([u, l.at(P, u)]); }
     const line = () => { g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); }, base = l.key === 'speed' ? H - 2 : Y(0); line(); g.lineTo(X(end), base); g.lineTo(X(0), base); g.closePath(); g.fillStyle = 'rgba(232,201,90,.16)'; g.fill();
-    line(); g.lineJoin = 'round'; g.lineWidth = hot === 'all' ? 2.6 : big ? 1.8 : 1.3; g.strokeStyle = big ? '#e8c95a' : 'rgba(232,201,90,.75)'; g.stroke();
+    line(); g.lineJoin = 'round'; g.lineWidth = big ? 1.8 : 1.3; g.strokeStyle = big ? '#e8c95a' : 'rgba(232,201,90,.75)'; g.stroke();
+    if (Array.isArray(hot)) { const a = hot[0], b = hot[hot.length - 1], one = a === b, x0 = Q[a] && !(one && a === 0) ? X(wayTo(P, Q[a][0])) : -9, x1 = Q[b] && !(one && a > 0) ? X(wayTo(P, Q[b][0])) : W + 9; g.save(); g.beginPath(); g.rect(x0, 0, Math.max(0, x1 - x0), H); g.clip(); line(); g.lineWidth = 3; g.strokeStyle = '#fff1b8'; g.stroke(); g.restore(); }   /* the part of the line under the pointer */
     Q.forEach(([p, v], i) => { const x = X(wayTo(P, p)), y = Y(v), on = big && ed.picked.has(i); g.beginPath(); g.arc(x, y, !big ? 2 : i === hot || on ? 5.5 : 4, 0, Math.PI * 2); g.fillStyle = on ? '#fff' : i === hot ? '#fff8e0' : '#e8c95a'; g.fill(); if (big) { g.lineWidth = on ? 2.2 : 1.2; g.strokeStyle = on ? '#d8473a' : 'rgba(0,0,0,.6)'; g.stroke(); } });
     g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(X(now) - 0.75, 2, 1.5, H - 4); g.restore();
     if (typeof hot === 'number' && Q[hot]) { const [p, v] = Q[hot], t = l.text(v), y = Y(v) > 26 ? Y(v) - 14 : Y(v) + 14; g.font = '600 11px system-ui, sans-serif'; const w = g.measureText(t).width + 10, cx = clamp(X(wayTo(P, p)), pad + w / 2, W - pad - w / 2); g.fillStyle = 'rgba(16,18,16,.88)'; g.beginPath(); g.roundRect(cx - w / 2, y - 8, w, 16, 3); g.fill(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(t, cx, y + 0.5); }
@@ -432,11 +436,11 @@ export function createFlight(o) {
     const mid = l.up(l.mid), hold = (n, ev) => !ev.shiftKey && Math.abs(n - mid) * H < 7 ? l.mid : l.down(n), ends = () => [[0, l.mid], [ed.P.T.length - 1, l.mid]], shown = p => { if (l.key !== 'speed') scrub(p === null ? along(ed.P, head()) : wayTo(ed.P, p), 1e-6); };
     const picked = ed.picked, whole = i < 0 && onLine(x0, y0, e.pointerType === 'touch' ? 14 : 8), had = i >= 0 && picked.has(i), before = new Set(picked);
     if (i >= 0) { if (e.shiftKey) picked.add(i); else if (!had) { picked.clear(); picked.add(i); } } else if (!e.shiftKey) picked.clear();
-    ed.pinch = false; ed.drag = i >= 0 ? i : whole ? 'all' : 'range'; const mine = ed, way = was.map(q => wayTo(ed.P, q[0]));
+    ed.pinch = false; const seg = whole ? part(U(x0)) : null; ed.drag = i >= 0 ? i : seg || 'range'; const mine = ed, way = was.map(q => wayTo(ed.P, q[0]));
     const mv = ev => {
       const x = ev.clientX - b.left, y = ev.clientY - b.top; if (ed !== mine || (!moved && Math.hypot(x - x0, y - y0) < 3)) return; if (!moved) { moved = true; tap = null; }
       if (i < 0 && !whole) { ed.range = [x0, x]; picked.clear(); if (ev.shiftKey) for (const j of before) picked.add(j); l.get().forEach(([p], j) => { const q = X(wayTo(ed.P, p)); if (q >= Math.min(x0, x) - 4 && q <= Math.max(x0, x) + 4) picked.add(j); }); return; }
-      if (i < 0) { if (!was.length) was.push(...ends()); const n = was.map(q => l.up(q[1])), d = clamp((y0 - y) / H, -Math.min(...n), 1 - Math.max(...n)), level = n.every(v => v === n[0]); l.set(was.map(([p], j) => [p, level ? hold(n[j] + d, ev) : l.down(n[j] + d)])); reshape(); shown(null); }
+      if (i < 0) { if (!was.length) was.push(...ends()); const n = seg.map(j => l.up(was[j][1])), d = clamp((y0 - y) / H, -Math.min(...n), 1 - Math.max(...n)), level = n.every(v => v === n[0]); l.set(was.map(([p, v], j) => { const k = seg.indexOf(j); return [p, k < 0 ? v : level ? hold(n[k] + d, ev) : l.down(n[k] + d)]; })); reshape(); shown(null); }
       else {   /* the nodes picked go together, each between those on either side that stay, and the one held sets where they stop */
         const end = ed.P.T[ed.P.T.length - 1], gap = end * 0.0005 * ed.win[1], n = was.map(q => l.up(q[1])); let lo = -1e9, hi = 1e9, dn = -1e9, up = 1e9;
         for (const j of picked) { lo = Math.max(lo, (j ? (picked.has(j - 1) ? -1e9 : way[j - 1] + gap) : 0) - way[j]); if (j && picked.has(j - 1)) lo = Math.max(lo, -way[j]); hi = Math.min(hi, (j < was.length - 1 ? (picked.has(j + 1) ? end : way[j + 1] - gap) : end) - way[j]); dn = Math.max(dn, -n[j]); up = Math.min(up, 1 - n[j]); }
@@ -455,7 +459,7 @@ export function createFlight(o) {
   for (const l of LANES) {
     l.label = document.createElement('button'); l.label.className = 'v'; l.label.innerHTML = `<span>${l.name}</span><output></output>`; l.out = l.label.querySelector('output'); l.cv = document.createElement('canvas'); l.cv.className = 'lane'; l.cv.setAttribute('aria-label', l.name + ' along the flight'); tl.append(l.label, l.cv);
     l.label.onclick = () => { l.label.blur(); show1(l); }; l.cv.addEventListener('pointerdown', e => press(l, e));
-    l.cv.addEventListener('pointermove', e => { if (!ed || l !== open || ed.drag != null || e.pointerType === 'touch') return; const b = l.cv.getBoundingClientRect(), i = nodeAt(e.clientX - b.left, e.clientY - b.top); const line = i < 0 && onLine(e.clientX - b.left, e.clientY - b.top); ed.over = i >= 0 ? i : line ? 'all' : null; l.cv.style.cursor = i >= 0 ? 'move' : line ? 'ns-resize' : ''; });
+    l.cv.addEventListener('pointermove', e => { if (!ed || l !== open || ed.drag != null || e.pointerType === 'touch') return; const b = l.cv.getBoundingClientRect(), i = nodeAt(e.clientX - b.left, e.clientY - b.top); const line = i < 0 && onLine(e.clientX - b.left, e.clientY - b.top); ed.over = i >= 0 ? i : line ? part(wayU(e.clientX - b.left, b.width)) : null; l.cv.style.cursor = i >= 0 ? 'move' : line ? 'ns-resize' : ''; });
     l.cv.addEventListener('pointerleave', () => { if (ed && l === open) ed.over = null; });
   }
   show1(LANES[0]);
