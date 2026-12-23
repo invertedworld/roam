@@ -49,6 +49,7 @@ export function plan(f) {
   for (let i = 1; i <= n; i++) { K[i].yaw = K[i - 1].yaw + wrap(K[i].yaw - K[i - 1].yaw, Math.PI * 2); K[i].hour = K[i - 1].hour + wrap(K[i].hour - K[i - 1].hour, 24); }
   const way = shape(K), G = way.S, T = [0]; G.forEach((g, i) => { g.still = g.L < STILL; T.push(T[i] + (g.still ? EVEN * (2 + change(K[i], K[i + 1])) : g.L)); });
   const speeds = f.speeds || former(f, K, G), P = { K, T, speeds, ...way }; P.nodes = speeds.length ? speeds.map(([p, v]) => [wayTo(P, p), v]) : [[0, EVEN]];
+  P.turns = {}; for (const k of TURNS) P.turns[k] = (f.turns?.[k] || []).map(([p, v]) => [wayTo(P, p), v]);
   /* the pieces of the way, on each of which the speed goes evenly, as a list of [way, time, length, speed at its start, bend, stop]: bend, how fast the logarithm of the speed
      changes along it. About a stop the speed falls as the root of the distance from it, and there the pieces are short ones of one speed each */
   const C = []; let time = 0; const add = (a, b) => { if (b - a < 1e-9) return; const v = speedAt(P, a), w = speedAt(P, b), k = Math.log(w / v) / (b - a), flat = Math.abs(k * (b - a)) < 1e-5; C.push([a, time, b - a, v, flat ? 0 : k]); time += flat ? (b - a) / v : (1 / v - 1 / w) / k; };
@@ -62,6 +63,17 @@ export function plan(f) {
 const wayTo = ({ T }, p) => { const n = T.length - 1, i = clamp(Math.floor(p), 0, n - 1); return lerp(T[i], T[i + 1], clamp(p - i, 0, 1)); }, placeAt = (P, u) => { const [i, s] = segment(P, u); return i + s; };
 // the speed the lane gives at a point of the way
 function speedAt({ nodes: N }, u) { let j = 0; while (j < N.length && N[j][0] <= u) j++; if (!j) return N[0][1]; if (j === N.length) return N[j - 1][1]; const [a, v] = N[j - 1], [b, w] = N[j]; return v * Math.pow(w / v, (u - a) / Math.max(1e-9, b - a)); }
+/* The pitch, roll and yaw lanes: each gives an angle in degrees that is added to the view of the key frames, up or to the right
+   where it is above nought, by a smooth curve through its nodes that never goes beyond them, level before the first and after the last */
+const TURNS = ['pitch', 'roll', 'yaw'];
+function turnAt(P, k, u) {
+  const N = P.turns[k], n = N.length - 1; if (n < 0) return 0; if (u <= N[0][0]) return N[0][1]; if (u >= N[n][0]) return N[n][1]; let i = 0; while (i < n - 1 && u > N[i + 1][0]) i++;
+  const w = j => Math.max(1e-6, N[j + 1][0] - N[j][0]), g = j => (N[j + 1][1] - N[j][1]) / w(j), m = j => { if (j === 0 || j === n) return 0; const p = g(j - 1), q = g(j), a = w(j - 1), b = w(j); return p * q <= 0 ? 0 : Math.sign(p) * Math.min(Math.abs(p * b + q * a) / (a + b), 3 * Math.abs(p), 3 * Math.abs(q)); };
+  const h = w(i), s = clamp((u - N[i][0]) / h, 0, 1), s2 = s * s, s3 = s2 * s; return (2 * s3 - 3 * s2 + 1) * N[i][1] + (s3 - 2 * s2 + s) * h * m(i) + (3 * s2 - 2 * s3) * N[i + 1][1] + (s3 - s2) * h * m(i + 1);
+}
+// a view with the angles of the lanes at a point of the way added to it, or (by = -1) taken from it again
+const turned = (P, u, v, by = 1) => { const r = by * Math.PI / 180, pitch = v.pitch + turnAt(P, 'pitch', u) * r; return { pitch: by > 0 ? clamp(pitch, -1.55, 1.55) : pitch, roll: (v.roll || 0) - turnAt(P, 'roll', u) * r, yaw: v.yaw - turnAt(P, 'yaw', u) * r }; };
+const viewAt = (P, u) => turned(P, u, { yaw: curve(P, k => k.yaw, u), pitch: curve(P, k => k.pitch, u), roll: curve(P, k => k.roll, u) });
 // the way covered by a time, were there no gathering of pace at the start and the end
 function covered({ C, T }, t) {
   let a = 0, b = C.length; while (b - a > 1) { const m = (a + b) >> 1; if (C[m][1] <= t) a = m; else b = m; } const [u, t0, L, v, k, stop] = C[a], q = t - t0;
@@ -129,8 +141,8 @@ export function createFlight(o) {
 #flight.edit{left:0;right:0;margin:0 auto;width:max-content;transform:none;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);box-sizing:border-box;padding:6px 8px;row-gap:6px}#flight.edit .n{min-width:8.4em;text-align:center;font-variant-numeric:tabular-nums}
 #flight .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
 #flight.edit b{margin:0;font-variant-numeric:tabular-nums}
-#flightDock{--mapw:clamp(150px,24vmin,250px);--tlh:clamp(150px,22vh,220px)}#flightDock[hidden]{display:none}#flightDock .tl,#flightDock .map{position:fixed;z-index:5;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);box-sizing:border-box}
-#flightDock .tl{left:16px;right:calc(var(--mapw) + 28px);height:var(--tlh);display:grid;grid-template-columns:4.4em minmax(0,1fr) 2.6em;grid-template-rows:46px minmax(0,1fr);align-items:center;column-gap:8px;padding:4px 12px 8px;font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--dim)}#flightDock .tl .a{color:var(--fg,#eee)}#flightDock .tl canvas{width:100%;min-width:0;height:100%;cursor:ew-resize;touch-action:none}#flightDock .tl .b{text-align:right}#flightDock .tl .v output{display:block;color:var(--fg,#eee)}#flightDock .tl canvas.lane{cursor:ns-resize}
+#flightDock{--mapw:clamp(150px,24vmin,250px);--big:clamp(76px,13vh,170px);--small:clamp(20px,3.4vh,36px);--tlh:calc(76px + var(--big) + 3*var(--small))}#flightDock[hidden]{display:none}#flightDock .tl,#flightDock .map{position:fixed;z-index:5;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);box-sizing:border-box}
+#flightDock .tl{left:16px;right:calc(var(--mapw) + 28px);height:var(--tlh);display:grid;grid-template-columns:8em minmax(0,1fr) 2.6em;align-items:center;gap:4px 8px;padding:4px 12px 8px;font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--dim)}#flightDock .tl .a{color:var(--fg,#eee)}#flightDock .tl canvas{width:100%;min-width:0;height:100%;cursor:ew-resize;touch-action:none}#flightDock .tl .b{text-align:right}#flightDock .tl .v{grid-column:1;display:flex;justify-content:space-between;align-items:center;gap:6px;height:100%;min-width:0;padding:0 6px;font:inherit;color:inherit;white-space:nowrap;background:none;border:0;border-left:2px solid transparent;cursor:pointer}#flightDock .tl .v[aria-pressed=true]{border-left-color:#e8c95a;color:var(--fg,#eee)}#flightDock .tl .v output{color:var(--fg,#eee)}#flightDock .tl canvas.lane{cursor:pointer}#flightDock .tl canvas.lane.open{cursor:ns-resize}
 #flightDock .map{right:16px;width:var(--mapw);height:var(--mapw);overflow:hidden}#flightDock .map canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}@media(max-width:640px){#flightDock .tl{right:16px}#flightDock .map{bottom:calc(var(--tlh) + 28px)}}
 #flightPaths{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2}#flightPaths[hidden]{display:none}`;
   document.head.append(css);
@@ -172,7 +184,7 @@ export function createFlight(o) {
   }
   function pose(P, t) {
     const u = along(P, t), { i, s, a, b, x, Y, z } = spot(P, u);
-    Object.assign(me, { x, z, y: Y - 1.65, eye: 1.65, swim: false, crouch: false, yaw: curve(P, k => k.yaw, u), pitch: curve(P, k => k.pitch, u), roll: curve(P, k => k.roll, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
+    Object.assign(me, { x, z, y: Y - 1.65, eye: 1.65, swim: false, crouch: false, ...viewAt(P, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
     o.setHour(((lerp(a.hour, b.hour, s) % 24) + 24) % 24); if (a.level !== undefined && b.level !== undefined) o.setLevel(lerp(a.level, b.level, s));
     const w = o.weather, A = a.weather, B = b.weather; for (const k of new Set([...Object.keys(A.now), ...Object.keys(B.now)])) { const u = A.now[k] ?? B.now[k], v = B.now[k] ?? A.now[k]; if (typeof u === 'number' && typeof v === 'number') w.now[k] = lerp(u, v, s); }
     for (const k of GROUND) w[k] = lerp(A[k] ?? 0, B[k] ?? 0, s); w.lie = null;   /* the snow of the flight itself, whatever is set in the menu; the setting comes back with the place one came from */
@@ -243,20 +255,20 @@ export function createFlight(o) {
      here in its place, I puts a new one from here after it (Shift+I before it, or at the playhead when that lies between
      two), Delete takes it out, the handles of the chosen one bend the path through it (with Shift, up or down; a double-click
      gives them up), and Page Up and Page Down go to the next and the one before. Space plays the flight from
-     the playhead and pauses it. Each change is kept in the gallery at once. The speed along the way is set on a lane beneath the
-     timeline, with nodes as in the automation of a sequencer.
+     the playhead and pauses it. Each change is kept in the gallery at once. The speed along the way, and angles added to the
+     pitch, roll and yaw of the view, are set on lanes beneath the timeline, with nodes as in the automation of a sequencer.
 
      Below lie a timeline, coloured with the sky of each moment of the flight, whose playhead may be dragged through it,
      and a map of the whole journey seen from above, drawn from the heights of the land with its contours, on which a key
      frame may be chosen, or the path followed with the pointer */
   const view = document.createElement('canvas'); view.id = 'flightPaths'; view.hidden = true; document.body.append(view); const g2 = view.getContext('2d');
   const dock = document.createElement('div'); dock.id = 'flightDock'; dock.hidden = true; document.body.append(dock);
-  dock.innerHTML = '<div class="tl"><span class="a"></span><canvas aria-label="Timeline"></canvas><span class="b"></span><span class="v">Speed<output></output></span><canvas class="lane" aria-label="Speed along the flight, from 0.1 to 50 metres a second"></canvas></div><div class="map"><canvas aria-label="Map of the flight"></canvas></div>';
-  const tlc = dock.querySelector('.tl canvas'), mapc = dock.querySelector('.map canvas'), tlA = dock.querySelector('.tl .a'), tlB = dock.querySelector('.tl .b'), lane = dock.querySelector('.lane'), tlV = dock.querySelector('.tl output');
+  dock.innerHTML = '<div class="tl"><span class="a"></span><canvas aria-label="Timeline"></canvas><span class="b"></span></div><div class="map"><canvas aria-label="Map of the flight"></canvas></div>';
+  const tlc = dock.querySelector('.tl canvas'), mapc = dock.querySelector('.map canvas'), tlA = dock.querySelector('.tl .a'), tlB = dock.querySelector('.tl .b');
   const rate = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : v.toFixed(0)) + ' m/s';
   async function edit(f, pic, id) {
     if (rec || play || film || !f?.keys?.length) return; if (ed) quit(); if (foreign(f, 'edit', pic, id)) return;
-    const { speed: _s, pace: _p, ...rest } = f; ed = { f: { ...rest, keys: f.keys.map(({ speed, ...k }) => k), speeds: plan(f).speeds.map(q => [...q]) }, id, sel: 0, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap() };
+    const { speed: _s, pace: _p, ...rest } = f; ed = { f: { ...rest, keys: f.keys.map(({ speed, ...k }) => k), speeds: plan(f).speeds.map(q => [...q]), turns: Object.fromEntries(TURNS.map(k => [k, (f.turns?.[k] || []).map(q => [...q])])) }, id, sel: 0, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap() };
     replan(); showEdit(); changed(); document.exitPointerLock?.(); await goTo(0);
   }
   function replan() { ed.P = plan(ed.f); ed.f.dur = ed.P.dur; ed.path = null; ed.t = null; ed.map = null; }
@@ -280,20 +292,20 @@ export function createFlight(o) {
   }
   async function goTo(i) {
     if (!ed || i < 0 || i >= ed.f.keys.length) return; ed.sel = i; ed.t = null; sync(); const k = ed.f.keys[i];
-    await o.arrive({ ...k, roll: k.roll || 0 });
+    await o.arrive({ ...k, ...turned(ed.P, ed.P.T[i], k) });
     if (ed && ed.stale && ed.f.keys[0] === k) { ed.stale = false; const c = await o.capture().catch(() => null); if (c) save(c); }   /* the first key frame was deleted: the picture of the flight is taken again here */
   }
   const prev = () => ed.t != null ? goTo(ed.sel) : goTo(ed.sel - 1), next = () => goTo(ed.sel + 1);
   function replace() {
     if (!ed || ed.t != null) return; const i = ed.sel, k = ed.f.keys[i] = here();
-    ed.born.set(k, performance.now()); replan(); sync(); o.shutter?.(); o.note(`Key frame ${i + 1} replaced`);
+    ed.born.set(k, performance.now()); unturn(i); sync(); o.shutter?.(); o.note(`Key frame ${i + 1} replaced`);
     if (i === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
   // a new key frame from the view here: at the playhead when it lies between two, otherwise after the chosen one (or before it)
   function insert(before) {
     if (!ed) return; const at = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[0] + 1 : before ? ed.sel : ed.sel + 1, part = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[1] : 0.5;
     const k = here(), i = at - 1;   /* the nodes of a divided segment go to its two halves */
-    move(p => p <= i || at === ed.f.keys.length ? p : p >= at ? p + 1 : p - i < part ? i + (p - i) / part : at + (p - i - part) / (1 - part)); ed.f.keys.splice(at, 0, k); ed.born.set(k, performance.now()); ed.sel = at; replan(); sync(); o.shutter?.(); o.note(`Key frame ${at + 1} inserted`);
+    move(p => p <= i || at === ed.f.keys.length ? p : p >= at ? p + 1 : p - i < part ? i + (p - i) / part : at + (p - i - part) / (1 - part)); ed.f.keys.splice(at, 0, k); ed.born.set(k, performance.now()); ed.sel = at; unturn(at); sync(); o.shutter?.(); o.note(`Key frame ${at + 1} inserted`);
     if (at === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
   function remove() {
@@ -301,8 +313,10 @@ export function createFlight(o) {
     const i = ed.sel, T = ed.P.T, a = i && i < n - 1 ? (T[i] - T[i - 1]) / (T[i + 1] - T[i - 1]) : 0;
     move(p => i === n - 1 ? Math.min(p, n - 2) : p <= i - 1 ? p : p >= i + 1 ? p - 1 : !i ? 0 : p < i ? i - 1 + (p - i + 1) * a : i - 1 + a + (p - i) * (1 - a)); ed.f.keys.splice(i, 1); if (i === 0) ed.stale = true; ed.sel = Math.min(i, n - 2); replan(); sync(); save(); o.note(`Key frame ${i + 1} deleted`);
   }
-  /* the nodes of the speed lane put elsewhere as key frames come and go; of those that fall together at the start the last is kept, and at the end the first */
-  function move(to) { const out = []; for (const [p, v] of ed.f.speeds) { const q = placeOf(to(p)), last = out[out.length - 1]; if (last && q - last[0] < 1e-4) { if (q < 1e-4) last[1] = v; continue; } out.push([q, v]); } ed.f.speeds = out; }
+  /* the view kept as key frame i was seen with the angles of the lanes in it: they are taken from it, so that it is seen the same again */
+  function unturn(i) { replan(); Object.assign(ed.f.keys[i], turned(ed.P, ed.P.T[i], ed.f.keys[i], -1)); replan(); }
+  /* the nodes of the lanes put elsewhere as key frames come and go; of those that fall together at the start the last is kept, and at the end the first */
+  function move(to) { for (const l of LANES) { const out = []; for (const [p, v] of l.get()) { const q = placeOf(to(p)), last = out[out.length - 1]; if (last && q - last[0] < 1e-4) { if (q < 1e-4) last[1] = v; continue; } out.push([q, v]); } l.set(out); } }
   /* a handle of the chosen key frame put at the point q, the other turning with it; reset, its own handles are given up */
   function bend(j, which, q) {
     const P = ed.P, n = P.K.length, k = V(P.K[j]), off = sub(q, k), d = which ? off.map(v => v * 3 / P.c[j]) : off.map(v => -v * 3 / P.c[j - 1]), ho = j < n - 1 ? P.c[j] : P.c[j - 1];
@@ -364,43 +378,56 @@ export function createFlight(o) {
     glow(g, x, y, 3, play ? 0.9 : 0.6); tlA.textContent = mmss(t); tlB.textContent = mmss(P.dur);
   }
 
-  /* The speed lane, beneath the timeline and to the same scale: the way along the path from left to right, and the speed
-     upward, from 0.1 to 50 m/s on a logarithmic scale. A node is dragged up and down and from side to side, between those
-     on either side of it; the lane is dragged up and down as a whole from anywhere else, with a node made at its start and its
-     end if it has none; a double click makes a node, or takes away the one beneath it */
-  const span = Math.log(FAST / SLOW), pad = 10, top = 9, laneAt = () => { const b = lane.getBoundingClientRect(), W = b.width - 2 * pad, H = b.height - 2 * top, T = ed.P.T, end = T[T.length - 1]; return { b, X: u => pad + u / end * W, U: x => clamp((x - pad) / W, 0, 1) * end, Y: v => top + (1 - Math.log(v / SLOW) / span) * H, V: y => SLOW * Math.exp(clamp(1 - (y - top) / H, 0, 1) * span), H }; };
-  const nodeAt = (x, y, near = 10) => { const { X, Y } = laneAt(); let b = -1; for (let i = 0; i < ed.f.speeds.length; i++) { const d = Math.hypot(X(ed.P.nodes[i][0]) - x, Y(ed.f.speeds[i][1]) - y); if (d <= near) { near = d; b = i; } } return b; };
-  function paintLane() {
-    const [g, W, H] = fit(lane), { X, Y } = laneAt(), P = ed.P, N = P.nodes, end = P.T[P.T.length - 1], hot = ed.drag ?? ed.over ?? null; g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.roundRect(pad - 1, 2, W - 2 * pad + 2, H - 4, 3); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.09)'; for (const v of [0.1, 1, 3, 10, 50]) g.fillRect(pad, Math.round(Y(v)), W - 2 * pad, 1); g.fillStyle = 'rgba(255,255,255,.14)'; for (const u of P.T) g.fillRect(Math.round(X(u)), 3, 1, H - 6);
-    g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,255,255,.42)'; for (const v of [FAST, 10]) g.fillText(String(v), pad + 4, Y(v) + 7); for (const v of [1, SLOW]) g.fillText(String(v), pad + 4, Y(v) - 6);
-    const line = () => { g.beginPath(); g.moveTo(X(0), Y(N[0][1])); for (const [u, v] of N) g.lineTo(X(u), Y(v)); g.lineTo(X(end), Y(N[N.length - 1][1])); }; line(); g.lineTo(X(end), H - 3); g.lineTo(X(0), H - 3); g.closePath(); g.fillStyle = 'rgba(232,201,90,.16)'; g.fill();
-    line(); g.lineJoin = 'round'; g.lineWidth = hot === 'all' ? 2.6 : 1.8; g.strokeStyle = '#e8c95a'; g.stroke();
-    if (ed.f.speeds.length) N.forEach(([u, v], i) => { g.beginPath(); g.arc(X(u), Y(v), i === hot ? 5.5 : 4, 0, Math.PI * 2); g.fillStyle = i === hot ? '#fff8e0' : '#e8c95a'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.6)'; g.stroke(); });
-    const x = X(along(P, head())); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x - 0.75, 3, 1.5, H - 6);
-    if (typeof hot === 'number' && N[hot]) { const [u, v] = N[hot], t = rate(v), y = Y(v) > 26 ? Y(v) - 14 : Y(v) + 14; g.font = '600 11px system-ui, sans-serif'; const w = g.measureText(t).width + 10, cx = clamp(X(u), pad + w / 2, W - pad - w / 2); g.fillStyle = 'rgba(16,18,16,.88)'; g.beginPath(); g.roundRect(cx - w / 2, y - 8, w, 16, 3); g.fill(); g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText(t, cx, y + 0.5); }
-    tlV.textContent = rate(speedAt(P, along(P, head())));
+  /* The lanes, beneath the timeline and to the same scale: the way along the path from left to right, and upward the speed,
+     from 0.1 to 50 m/s on a logarithmic scale, or an angle added to the pitch, the roll or the yaw of the view. One lane at
+     a time is open, and is edited; a press on another opens that. A node is dragged up and down and from side to side,
+     between those on either side of it, and holds to the lane's middle value unless Shift is down; the lane is dragged up
+     and down as a whole from anywhere else, with a node made at its start and its end if it has none; a double click makes a
+     node, or takes away the one beneath it. While an angle is changed the view is that at the node, or at the playhead */
+  const deg = (a, b) => v => { const d = Math.round(Math.abs(v)); return d ? `${d}° ${v > 0 ? a : b}` : '0°'; }, turnLane = (key, name, max, a, b) => ({ key, name, mid: 0, marks: [max, max / 2, 0, -max / 2, -max], tags: [[max, 1], [0, 1], [-max, -1]], text: deg(a, b), up: v => (v / max + 1) / 2, down: n => Math.round((n * 2 - 1) * max * 10) / 10, get: () => ed.f.turns[key], set: q => { ed.f.turns[key] = q; }, at: (P, u) => turnAt(P, key, u) });
+  const LANES = [{ key: 'speed', name: 'Speed', mid: EVEN, marks: [50, 10, 3, 1, 0.1], tags: [[50, 1], [10, 1], [1, -1], [0.1, -1]], text: rate, tag: String, up: v => Math.log(v / SLOW) / Math.log(FAST / SLOW), down: n => speedOf(SLOW * Math.pow(FAST / SLOW, n)), get: () => ed.f.speeds, set: q => { ed.f.speeds = q; }, at: speedAt },
+    turnLane('pitch', 'Pitch', 90, 'up', 'down'), turnLane('roll', 'Roll', 180, 'right', 'left'), turnLane('yaw', 'Yaw', 180, 'right', 'left')];
+  const pad = 10, tl = dock.querySelector('.tl'); let open = LANES[0], tap = null;
+  const show1 = l => { open = l; tl.style.gridTemplateRows = '46px ' + LANES.map(q => q === l ? 'var(--big)' : 'var(--small)').join(' '); for (const q of LANES) { q.label.setAttribute('aria-pressed', q === l); q.cv.classList.toggle('open', q === l); q.cv.style.cursor = ''; } if (ed) ed.over = ed.drag = null; };
+  const geom = l => { const b = l.cv.getBoundingClientRect(), top = l === open ? 9 : 5, W = b.width - 2 * pad, H = b.height - 2 * top, T = ed.P.T, end = T[T.length - 1]; return { b, H, X: u => pad + u / end * W, U: x => clamp((x - pad) / W, 0, 1) * end, Y: v => top + (1 - l.up(v)) * H, N: y => clamp(1 - (y - top) / H, 0, 1) }; };
+  const nodeAt = (x, y, near = 10) => { const { X, Y } = geom(open), Q = open.get(); let b = -1; for (let i = 0; i < Q.length; i++) { const d = Math.hypot(X(wayTo(ed.P, Q[i][0])) - x, Y(Q[i][1]) - y); if (d <= near) { near = d; b = i; } } return b; };
+  function paintLane(l) {
+    const [g, W, H] = fit(l.cv), { X, Y } = geom(l), P = ed.P, big = l === open, Q = l.get(), end = P.T[P.T.length - 1], hot = big ? ed.drag ?? ed.over ?? null : null, now = along(P, head()); g.clearRect(0, 0, W, H); g.fillStyle = big ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.18)'; g.beginPath(); g.roundRect(pad - 1, 1, W - 2 * pad + 2, H - 2, 3); g.fill();
+    for (const v of big ? l.marks : [l.mid]) { g.fillStyle = v === l.mid ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.08)'; g.fillRect(pad, Math.round(Y(v)), W - 2 * pad, 1); } g.fillStyle = 'rgba(255,255,255,.14)'; for (const u of P.T) g.fillRect(Math.round(X(u)), 2, 1, H - 4);
+    if (big) { g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,255,255,.42)'; for (const [v, d] of l.tags) g.fillText((l.tag || l.text)(v), pad + 4, Y(v) + (d > 0 ? 7 : -6)); }
+    const pts = []; if (l.key === 'speed' || Q.length < 2) { const N = Q.length ? Q.map(([p, v]) => [wayTo(P, p), v]) : [[0, l.mid]]; pts.push([0, N[0][1]], ...N, [end, N[N.length - 1][1]]); } else { const us = Q.map(q => wayTo(P, q[0])), n = Math.ceil(W / 4); for (let i = 0; i <= n; i++) us.push(end * i / n); us.sort((a, b) => a - b); for (const u of us) pts.push([u, l.at(P, u)]); }
+    const line = () => { g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); }, base = l.key === 'speed' ? H - 2 : Y(0); line(); g.lineTo(X(end), base); g.lineTo(X(0), base); g.closePath(); g.fillStyle = 'rgba(232,201,90,.16)'; g.fill();
+    line(); g.lineJoin = 'round'; g.lineWidth = hot === 'all' ? 2.6 : big ? 1.8 : 1.3; g.strokeStyle = big ? '#e8c95a' : 'rgba(232,201,90,.75)'; g.stroke();
+    Q.forEach(([p, v], i) => { const x = X(wayTo(P, p)), y = Y(v); g.beginPath(); g.arc(x, y, !big ? 2 : i === hot ? 5.5 : 4, 0, Math.PI * 2); g.fillStyle = i === hot ? '#fff8e0' : '#e8c95a'; g.fill(); if (big) { g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.6)'; g.stroke(); } });
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(X(now) - 0.75, 2, 1.5, H - 4);
+    if (typeof hot === 'number' && Q[hot]) { const [p, v] = Q[hot], t = l.text(v), y = Y(v) > 26 ? Y(v) - 14 : Y(v) + 14; g.font = '600 11px system-ui, sans-serif'; const w = g.measureText(t).width + 10, cx = clamp(X(wayTo(P, p)), pad + w / 2, W - pad - w / 2); g.fillStyle = 'rgba(16,18,16,.88)'; g.beginPath(); g.roundRect(cx - w / 2, y - 8, w, 16, 3); g.fill(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(t, cx, y + 0.5); }
+    l.out.textContent = l.text(l.at(P, now));
   }
-  const ends = v => { ed.f.speeds = [[0, v], [ed.P.T.length - 1, v]]; };
-  let tap = null; lane.addEventListener('pointerdown', e => {
-    if (!ed || film || e.button || ed.drag != null) return; e.preventDefault(); e.stopPropagation(); if (play?.back) pause(); if (play) return; try { lane.setPointerCapture(e.pointerId); } catch {}
-    const { b, U, V, H } = laneAt(), x0 = e.clientX - b.left, y0 = e.clientY - b.top, near = e.pointerType === 'touch' ? 20 : 10, i = nodeAt(x0, y0, near), was = ed.f.speeds.map(q => [...q]), now = performance.now(), twice = tap && now - tap.t < 400 && Math.hypot(x0 - tap.x, y0 - tap.y) < near; let moved = false; tap = twice ? null : { t: now, x: x0, y: y0 };
+  function press(l, e) {
+    if (!ed || film || e.button || ed.drag != null) return; e.preventDefault(); e.stopPropagation(); if (play?.back) pause(); if (play) return; if (l !== open) { tap = null; return show1(l); } try { l.cv.setPointerCapture(e.pointerId); } catch {}
+    const { b, U, N, H } = geom(l), x0 = e.clientX - b.left, y0 = e.clientY - b.top, near = e.pointerType === 'touch' ? 20 : 10, i = nodeAt(x0, y0, near), was = l.get().map(q => [...q]), now = performance.now(), twice = tap && now - tap.t < 400 && Math.hypot(x0 - tap.x, y0 - tap.y) < near; let moved = false; tap = twice ? null : { t: now, x: x0, y: y0 };
+    const mid = l.up(l.mid), hold = (n, ev) => !ev.shiftKey && Math.abs(n - mid) * H < 7 ? l.mid : l.down(n), ends = () => [[0, l.mid], [ed.P.T.length - 1, l.mid]], shown = p => { if (l.key !== 'speed') scrub(p === null ? along(ed.P, head()) : wayTo(ed.P, p), 1e-6); };
     ed.drag = i < 0 ? 'all' : i; const mine = ed;
     const mv = ev => {
       const x = ev.clientX - b.left, y = ev.clientY - b.top; if (ed !== mine || (!moved && Math.hypot(x - x0, y - y0) < 3)) return; if (!moved) { moved = true; tap = null; }
-      if (i < 0) { if (!was.length) { ends(EVEN); was.push(...ed.f.speeds.map(q => [...q])); } const v = was.map(q => q[1]), k = Math.exp(clamp((y0 - y) / H * span, Math.log(SLOW / Math.min(...v)), Math.log(FAST / Math.max(...v)))); ed.f.speeds = was.map(([p, w]) => [p, speedOf(w * k)]); }
-      else { const Q = ed.f.speeds, lo = i ? Q[i - 1][0] + 0.002 : 0, hi = i < Q.length - 1 ? Q[i + 1][0] - 0.002 : ed.P.T.length - 1; Q[i] = [Math.abs(x - x0) < 3 && Q[i][0] === was[i][0] ? was[i][0] : placeOf(clamp(placeAt(ed.P, U(x)), lo, Math.max(lo, hi))), speedOf(V(y))]; }
-      reshape(); sync();
+      if (i < 0) { if (!was.length) was.push(...ends()); const n = was.map(q => l.up(q[1])), d = clamp((y0 - y) / H, -Math.min(...n), 1 - Math.max(...n)), level = n.every(v => v === n[0]); l.set(was.map(([p], j) => [p, level ? hold(n[j] + d, ev) : l.down(n[j] + d)])); reshape(); shown(null); }
+      else { const Q = l.get(), lo = i ? Q[i - 1][0] + 0.002 : 0, hi = i < Q.length - 1 ? Q[i + 1][0] - 0.002 : ed.P.T.length - 1; Q[i] = [Math.abs(x - x0) < 3 && Q[i][0] === was[i][0] ? was[i][0] : placeOf(clamp(placeAt(ed.P, U(x)), lo, Math.max(lo, hi))), hold(N(y), ev)]; reshape(); shown(Q[i][0]); }
+      sync();
     };
     const up = ev => {
-      lane.removeEventListener('pointermove', mv); lane.removeEventListener('pointerup', up); lane.removeEventListener('pointercancel', up); if (ed !== mine) return; ed.drag = null;
-      if (!moved && twice && ev.type === 'pointerup') { if (i >= 0) ed.f.speeds.splice(i, 1); else { if (!ed.f.speeds.length) ends(EVEN); const p = placeOf(placeAt(ed.P, U(x0))), Q = ed.f.speeds, j = Q.findIndex(q => q[0] > p); Q.splice(j < 0 ? Q.length : j, 0, [p, speedOf(V(y0))]); } reshape(); sync(); moved = true; }
-      if (ev.pointerType !== 'touch') ed.over = nodeAt(ev.clientX - b.left, ev.clientY - b.top); if (ed.over < 0 || ev.pointerType === 'touch') ed.over = null; if (moved) save();
+      l.cv.removeEventListener('pointermove', mv); l.cv.removeEventListener('pointerup', up); l.cv.removeEventListener('pointercancel', up); if (ed !== mine) return; ed.drag = null;
+      if (!moved && twice && ev.type === 'pointerup') { if (i >= 0) { l.get().splice(i, 1); reshape(); shown(null); } else { if (!l.get().length) l.set(ends()); const p = placeOf(placeAt(ed.P, U(x0))), Q = l.get(), j = Q.findIndex(q => q[0] > p); Q.splice(j < 0 ? Q.length : j, 0, [p, hold(N(y0), ev)]); reshape(); shown(p); } sync(); moved = true; }
+      const n = ev.pointerType === 'touch' ? -1 : nodeAt(ev.clientX - b.left, ev.clientY - b.top); ed.over = n < 0 ? null : n; if (moved) { settle(); save(); }
     };
-    lane.addEventListener('pointermove', mv); lane.addEventListener('pointerup', up); lane.addEventListener('pointercancel', up);
-  });
-  lane.addEventListener('pointermove', e => { if (!ed || ed.drag != null || e.pointerType === 'touch') return; const b = lane.getBoundingClientRect(), i = nodeAt(e.clientX - b.left, e.clientY - b.top); ed.over = i < 0 ? null : i; lane.style.cursor = i < 0 ? 'ns-resize' : 'move'; });
-  lane.addEventListener('pointerleave', () => { if (ed) ed.over = null; });
+    l.cv.addEventListener('pointermove', mv); l.cv.addEventListener('pointerup', up); l.cv.addEventListener('pointercancel', up);
+  }
+  for (const l of LANES) {
+    l.label = document.createElement('button'); l.label.className = 'v'; l.label.innerHTML = `<span>${l.name}</span><output></output>`; l.out = l.label.querySelector('output'); l.cv = document.createElement('canvas'); l.cv.className = 'lane'; l.cv.setAttribute('aria-label', l.name + ' along the flight'); tl.append(l.label, l.cv);
+    l.label.onclick = () => { l.label.blur(); show1(l); }; l.cv.addEventListener('pointerdown', e => press(l, e));
+    l.cv.addEventListener('pointermove', e => { if (!ed || l !== open || ed.drag != null || e.pointerType === 'touch') return; const b = l.cv.getBoundingClientRect(), i = nodeAt(e.clientX - b.left, e.clientY - b.top); ed.over = i < 0 ? null : i; l.cv.style.cursor = i < 0 ? 'ns-resize' : 'move'; });
+    l.cv.addEventListener('pointerleave', () => { if (ed && l === open) ed.over = null; });
+  }
+  show1(LANES[0]);
 
   /* the map: the land beneath the journey from its heights, shaded as if lit from the north-west, with its contours */
   function chart() {
@@ -454,7 +481,7 @@ export function createFlight(o) {
   // the key frames and the path, drawn over the land each frame from the camera as it was drawn
   function paint() {
     const on = !!ed && !film && (!play || play.back); dock.hidden = !on; if (!on) { view.hidden = true; return; }
-    trace(); timeline(); paintLane(); map(); if (play) { view.hidden = true; sync(); return; }
+    trace(); timeline(); LANES.forEach(paintLane); map(); if (play) { view.hidden = true; sync(); return; }
     view.hidden = false; const r = devicePixelRatio || 1, W = innerWidth, H = innerHeight, cw = Math.round(W * r), ch = Math.round(H * r);
     if (view.width !== cw || view.height !== ch) { view.width = cw; view.height = ch; }
     g2.setTransform(r, 0, 0, r, 0, 0); g2.clearRect(0, 0, W, H);
@@ -469,9 +496,9 @@ export function createFlight(o) {
     for (const q of ed.path.ticks) { const p = at(q[0], q[1], q[2]); if (!p) continue; g2.beginPath(); g2.arc(p[0], p[1], 2, 0, Math.PI * 2); g2.fill(); g2.stroke(); }
     for (const q of motes()) { const p = at(q[0], q[1], q[2]); if (p && p[2] > 1.5) glow(g2, p[0], p[1], clamp(90 / p[2], 2.2, 5), q[3]); }   /* the motes, nearer ones larger */
     ed.marks = []; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = '600 10px system-ui, sans-serif';
-    ed.f.keys.forEach((k, i) => {
-      const Y = k.y + (k.eye ?? 1.65), p = at(k.x, Y, k.z); if (!p) return; const cp = Math.cos(k.pitch), q = at(k.x - Math.sin(k.yaw) * cp * 4, Y + Math.sin(k.pitch) * 4, k.z - Math.cos(k.yaw) * cp * 4), sel = i === ed.sel && ed.t == null, R = sel ? 10 : 8;
-      pulse(g2, k, p[0], p[1]);
+    ed.f.keys.forEach((k0, i) => {
+      const k = { ...k0, ...turned(ed.P, ed.P.T[i], k0) }, Y = k.y + (k.eye ?? 1.65), p = at(k.x, Y, k.z); if (!p) return; const cp = Math.cos(k.pitch), q = at(k.x - Math.sin(k.yaw) * cp * 4, Y + Math.sin(k.pitch) * 4, k.z - Math.cos(k.yaw) * cp * 4), sel = i === ed.sel && ed.t == null, R = sel ? 10 : 8;
+      pulse(g2, k0, p[0], p[1]);
       if (q) { const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy); if (L > 1) { const s = Math.min(L, 30) / L, ex = p[0] + dx * s, ey = p[1] + dy * s, ux = dx / L, uy = dy / L;
         g2.strokeStyle = 'rgba(0,0,0,.35)'; g2.lineWidth = 4; g2.beginPath(); g2.moveTo(p[0], p[1]); g2.lineTo(ex, ey); g2.stroke();
         g2.strokeStyle = sel ? '#e8c95a' : '#fff'; g2.lineWidth = 2; g2.beginPath(); g2.moveTo(p[0], p[1]); g2.lineTo(ex, ey); g2.moveTo(ex - ux * 6 - uy * 4, ey - uy * 6 + ux * 4); g2.lineTo(ex, ey); g2.lineTo(ex - ux * 6 + uy * 4, ey - uy * 6 - ux * 4); g2.stroke(); } }
@@ -557,7 +584,7 @@ export function createFlight(o) {
     if (play) { hud.classList.add('show'); clearTimeout(shown); shown = setTimeout(() => hud.classList.remove('show'), 2500); }
   }, { capture: true, passive: false });
 
-  return { start, finish, step, stay, stop, plan, moment, speedAt: (P, t) => speedAt(P, along(P, t)), edit, paint, where: (P, t) => { const u = along(P, t); return { ...spot(P, u), yaw: curve(P, k => k.yaw, u) }; },
+  return { start, finish, step, stay, stop, plan, moment, speedAt: (P, t) => speedAt(P, along(P, t)), edit, paint, where: (P, t) => { const u = along(P, t); return { ...spot(P, u), ...viewAt(P, u) }; },
     play: (f, pic) => { quit(); return playFlight(f, pic); }, film: (f, kind, pic) => { quit(); return filmOf(f, kind, pic); },
     get recording() { return !!rec; }, get playing() { return !!play; }, get exporting() { return !!film; }, get editing() { return !!ed; }, get editor() { return ed; }, get busy() { return busy(); }, get sky() { return !!(play?.sky || film); } };
 }
