@@ -140,10 +140,14 @@ export function createFlight(o) {
 #flight button{font:inherit;color:inherit;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:3px;padding:4px 10px;min-height:30px;cursor:pointer}#flight button:disabled{opacity:.4;cursor:default}
 #flight.edit{left:0;right:0;margin:0 auto;width:max-content;transform:none;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px);box-sizing:border-box;padding:6px 8px;row-gap:6px}#flight.edit .n{min-width:8.4em;text-align:center;font-variant-numeric:tabular-nums}
 #flight .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
-#flight.edit b{margin:0;font-variant-numeric:tabular-nums}
-#flightDock{--mapw:clamp(150px,24vmin,250px);--big:clamp(76px,13vh,170px);--small:clamp(20px,3.4vh,36px);--tlh:calc(76px + var(--big) + 3*var(--small))}#flightDock[hidden]{display:none}#flightDock .tl,#flightDock .map{position:fixed;z-index:5;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);box-sizing:border-box}
-#flightDock .tl{left:16px;right:calc(var(--mapw) + 28px);height:var(--tlh);display:grid;grid-template-columns:8em minmax(0,1fr) 2.6em;align-items:center;gap:4px 8px;padding:4px 12px 8px;font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--dim)}#flightDock .tl .a{color:var(--fg,#eee)}#flightDock .tl canvas{width:100%;min-width:0;height:100%;cursor:ew-resize;touch-action:none}#flightDock .tl .b{text-align:right}#flightDock .tl .v{grid-column:1;display:flex;justify-content:space-between;align-items:center;gap:6px;height:100%;min-width:0;padding:0 6px;font:inherit;color:inherit;white-space:nowrap;background:none;border:0;border-left:2px solid transparent;cursor:pointer}#flightDock .tl .v[aria-pressed=true]{border-left-color:#e8c95a;color:var(--fg,#eee)}#flightDock .tl .v output{color:var(--fg,#eee)}#flightDock .tl canvas.lane{cursor:pointer}#flightDock .tl canvas.lane.open{cursor:default}
-#flightDock .map{right:16px;width:var(--mapw);height:var(--mapw);overflow:hidden}#flightDock .map canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}@media(max-width:640px){#flightDock .tl{right:16px}#flightDock .map{bottom:calc(var(--tlh) + 28px)}}
+#flight button[aria-pressed=true]{background:rgba(232,201,90,.24);border-color:rgba(232,201,90,.5)}
+#flight.edit{z-index:6}#flight.edit b{margin:0;font-variant-numeric:tabular-nums}
+#flightDock{--mapw:clamp(150px,24vmin,250px);--big:clamp(76px,13vh,170px);--small:clamp(20px,3.4vh,36px);--tlh:calc(92px + var(--big) + 3*var(--small))}#flightDock[hidden]{display:none}#flightDock .tl,#flightDock .map{position:fixed;z-index:5;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;backdrop-filter:blur(8px);box-sizing:border-box}
+#flightDock .tl{left:16px;right:calc(var(--mapw) + 28px);height:var(--tlh);display:grid;grid-template-columns:8em minmax(0,1fr) 2.6em;align-items:center;gap:4px 8px;padding:4px 12px 8px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:.85rem;font-variant-numeric:tabular-nums;color:var(--dim)}#flightDock .tl .a{color:var(--fg,#eee)}#flightDock .tl[hidden]{display:none}#flightDock .tl.held{cursor:grabbing}#flightDock .tl .grip{grid-column:1/-1;height:100%;display:flex;align-items:center;justify-content:center}#flightDock .tl .grip::before{content:"";width:44px;height:4px;border-radius:2px;background:rgba(255,255,255,.28)}#flightDock .tl .grip:hover::before,#flightDock .tl.held .grip::before{background:rgba(255,255,255,.6)}
+#flightDock .tl i{position:absolute;touch-action:none}#flightDock .tl [data-e=n],#flightDock .tl [data-e=s]{left:10px;right:10px;height:9px;cursor:ns-resize}#flightDock .tl [data-e=w],#flightDock .tl [data-e=e]{top:10px;bottom:10px;width:9px;cursor:ew-resize}#flightDock .tl [data-e*=n]{top:-6px}#flightDock .tl [data-e*=s]{bottom:-6px}#flightDock .tl [data-e*=w]{left:-6px}#flightDock .tl i[data-e$=e]{right:-6px}
+#flightDock .tl [data-e=nw],#flightDock .tl [data-e=se]{width:18px;height:18px;cursor:nwse-resize}#flightDock .tl [data-e=ne],#flightDock .tl [data-e=sw]{width:18px;height:18px;cursor:nesw-resize}#flightDock .tl [data-e=se]::after{content:"";position:absolute;right:9px;bottom:9px;width:7px;height:7px;border:solid rgba(255,255,255,.4);border-width:0 2px 2px 0}
+#flightDock .tl canvas{width:100%;min-width:0;min-height:0;height:100%;cursor:ew-resize;touch-action:none}#flightDock .tl .b{text-align:right}#flightDock .tl .v{grid-column:1;display:flex;justify-content:space-between;align-items:center;gap:6px;height:100%;min-width:0;padding:0 6px;font:inherit;color:inherit;white-space:nowrap;background:none;border:0;border-left:2px solid transparent;cursor:pointer}#flightDock .tl .v[aria-pressed=true]{border-left-color:#e8c95a;color:var(--fg,#eee)}#flightDock .tl .v output{color:var(--fg,#eee)}#flightDock .tl canvas.lane{cursor:pointer}#flightDock .tl canvas.lane.open{cursor:default}
+#flightDock .map{z-index:4;right:16px;width:var(--mapw);height:var(--mapw);overflow:hidden}#flightDock .map canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}@media(max-width:640px){#flightDock .tl{right:16px}#flightDock:not(.free) .map{bottom:calc(var(--tlh) + 28px)}}
 #flightPaths{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2}#flightPaths[hidden]{display:none}`;
   document.head.append(css);
   const hud = document.createElement('div'); hud.id = 'flight'; hud.hidden = true; hud.setAttribute('role', 'status'); document.body.append(hud);
@@ -263,7 +267,7 @@ export function createFlight(o) {
      frame may be chosen, or the path followed with the pointer */
   const view = document.createElement('canvas'); view.id = 'flightPaths'; view.hidden = true; document.body.append(view); const g2 = view.getContext('2d');
   const dock = document.createElement('div'); dock.id = 'flightDock'; dock.hidden = true; document.body.append(dock);
-  dock.innerHTML = '<div class="tl"><span class="a"></span><canvas aria-label="Timeline"></canvas><span class="b"></span></div><div class="map"><canvas aria-label="Map of the flight"></canvas></div>';
+  dock.innerHTML = `<div class="tl"><div class="grip"></div>${['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'].map(e => `<i data-e="${e}"></i>`).join('')}<span class="a"></span><canvas aria-label="Timeline"></canvas><span class="b"></span></div><div class="map"><canvas aria-label="Map of the flight"></canvas></div>`;
   const tlc = dock.querySelector('.tl canvas'), mapc = dock.querySelector('.map canvas'), tlA = dock.querySelector('.tl .a'), tlB = dock.querySelector('.tl .b');
   const rate = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : v.toFixed(0)) + ' m/s';
   async function edit(f, pic, id) {
@@ -286,8 +290,8 @@ export function createFlight(o) {
     show(`<button data-f="prev" title="Previous key frame (Page Down)" aria-label="Previous key frame">‹</button><span class="n"></span><button data-f="next" title="Next key frame (Page Up)" aria-label="Next key frame">›</button><i class="sep"></i>`
       + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here: before the first when the playhead is on it, otherwise after the one at or before the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i><button data-f="undo" title="Undo (⌘Z or Ctrl Z)">Undo</button><button data-f="redo" title="Redo (⇧⌘Z or Ctrl Y)">Redo</button><i class="sep"></i>`
       + `<b title="The length of the flight"></b><i class="sep"></i>`
-      + `<button data-f="try" title="Play or pause the flight (Space)">Play</button><button data-f="done" title="Finish editing (Escape)">Done</button>`);
-    hud.className = 'edit'; sync();
+      + `<button data-f="panel" title="Show or hide the timeline">Timeline</button><button data-f="try" title="Play or pause the flight (Space)">Play</button><button data-f="done" title="Finish editing (Escape)">Done</button>`);
+    hud.className = 'edit'; sync(); seated();
   }
   // the playhead: the moment of the playing, the chosen key frame's when it is at one
   const head = () => play?.back ? play.t : ed.t ?? moment(ed.P, ed.P.T[Math.min(ed.sel, ed.P.T.length - 1)]);
@@ -408,7 +412,7 @@ export function createFlight(o) {
   const LANES = [{ key: 'speed', name: 'Speed', mid: EVEN, marks: [50, 10, 3, 1, 0.1], tags: [[50, 1], [10, 1], [1, -1], [0.1, -1]], text: rate, tag: String, up: v => Math.log(v / SLOW) / Math.log(FAST / SLOW), down: n => speedOf(SLOW * Math.pow(FAST / SLOW, n)), get: () => ed.f.speeds, set: q => { ed.f.speeds = q; }, at: speedAt },
     turnLane('pitch', 'Pitch', 90, 'up', 'down'), turnLane('roll', 'Roll', 180, 'right', 'left'), turnLane('yaw', 'Yaw', 180, 'right', 'left')];
   const tl = dock.querySelector('.tl'); let open = LANES[0], tap = null;
-  const show1 = l => { open = l; tl.style.gridTemplateRows = '46px ' + LANES.map(q => q === l ? 'var(--big)' : 'var(--small)').join(' '); for (const q of LANES) { q.label.setAttribute('aria-pressed', q === l); q.cv.classList.toggle('open', q === l); q.cv.style.cursor = ''; } if (ed) { ed.over = ed.drag = ed.range = null; ed.picked.clear(); } };
+  const show1 = l => { open = l; tl.style.gridTemplateRows = '12px 46px ' + LANES.map(q => q === l ? 'minmax(60px,3.8fr)' : 'minmax(16px,1fr)').join(' '); for (const q of LANES) { q.label.setAttribute('aria-pressed', q === l); q.cv.classList.toggle('open', q === l); q.cv.style.cursor = ''; } if (ed) { ed.over = ed.drag = ed.range = null; ed.picked.clear(); } };
   const geom = l => { const b = l.cv.getBoundingClientRect(), top = l === open ? 9 : 5, H = b.height - 2 * top; return { b, H, X: u => wayX(u, b.width), U: x => wayU(x, b.width), Y: v => top + (1 - l.up(v)) * H, N: y => clamp(1 - (y - top) / H, 0, 1) }; };
   const nodeAt = (x, y, near = 10) => { const { X, Y } = geom(open), Q = open.get(); let b = -1; for (let i = 0; i < Q.length; i++) { const d = Math.hypot(X(wayTo(ed.P, Q[i][0])) - x, Y(Q[i][1]) - y); if (d <= near) { near = d; b = i; } } return b; };
   const onLine = (x, y, near = 8) => { const { U, Y } = geom(open); return Math.abs(Y(open.at(ed.P, U(x))) - y) <= near; };
@@ -419,7 +423,7 @@ export function createFlight(o) {
   function paintLane(l) {
     const [g, W, H] = fit(l.cv), { X, Y } = geom(l), P = ed.P, big = l === open, Q = l.get(), end = P.T[P.T.length - 1], hot = big ? ed.drag ?? ed.over ?? null : null, now = along(P, head()); g.clearRect(0, 0, W, H); g.fillStyle = big ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.18)'; g.beginPath(); g.roundRect(pad - 1, 1, W - 2 * pad + 2, H - 2, 3); g.fill(); g.save(); inside(g, W, H, 6);
     for (const v of big ? l.marks : [l.mid]) { g.fillStyle = v === l.mid ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.08)'; g.fillRect(pad, Math.round(Y(v)), W - 2 * pad, 1); } g.fillStyle = 'rgba(255,255,255,.14)'; for (const u of P.T) g.fillRect(Math.round(X(u)), 2, 1, H - 4);
-    if (big) { g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,255,255,.42)'; for (const [v, d] of l.tags) g.fillText((l.tag || l.text)(v), pad + 4, Y(v) + (d > 0 ? 7 : -6)); }
+    if (big) { g.font = '10px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,255,255,.42)'; const T = l.tags.map(([v, d]) => [v, Y(v) + (d > 0 ? 7 : -6)]), z = T[T.length - 1][1]; let was = -99; T.forEach(([v, y], j) => { if (j < T.length - 1 && (y - was < 11 || (j && z - y < 11))) return; was = y; g.fillText((l.tag || l.text)(v), pad + 4, y); }); }
     if (big && ed.range) { const [a, b] = ed.range, x = clamp(Math.min(a, b), pad, W - pad), w = clamp(Math.max(a, b), pad, W - pad) - x; g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x, 2, w, H - 4); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x, 2, 1, H - 4); g.fillRect(x + w - 1, 2, 1, H - 4); }
     const pts = []; if (l.key === 'speed' || Q.length < 2) { const N = Q.length ? Q.map(([p, v]) => [wayTo(P, p), v]) : [[0, l.mid]]; pts.push([0, N[0][1]], ...N, [end, N[N.length - 1][1]]); } else { const us = Q.map(q => wayTo(P, q[0])), n = Math.ceil(W / 4); for (let i = 0; i <= n; i++) us.push(end * Math.min(1, ed.win[0] + ed.win[1] * i / n)); us.sort((a, b) => a - b); for (const u of us) pts.push([u, l.at(P, u)]); }
     const line = () => { g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); }, base = l.key === 'speed' ? H - 2 : Y(0); line(); g.lineTo(X(end), base); g.lineTo(X(0), base); g.closePath(); g.fillStyle = 'rgba(232,201,90,.16)'; g.fill();
@@ -464,6 +468,30 @@ export function createFlight(o) {
   }
   show1(LANES[0]);
   tl.addEventListener('wheel', e => { if (!ed || film) return; e.preventDefault(); e.stopPropagation(); if (ed.drag != null) return; ed.over = null; const b = tlc.getBoundingClientRect(); if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - b.left, b.width, Math.exp(-clamp(e.deltaY, -50, 50) * 0.012)); else { const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (d) frame(ed.win[0] + d / (b.width - 2 * pad) * ed.win[1], ed.win[1]); } }, { passive: false });
+  /* The panel of the timeline is moved by its upper edge, or wherever there is nothing else in it, and sized by its edges and
+     corners. It keeps within the window, below the buttons. What is kept, in the browser too, is its size and its place as a
+     share of the room left on either side, so that a panel at the foot of one window is at the foot of another. A double click
+     on it brings back its usual place and size */
+  let seat = o.store.get('flightPanel', null), off = o.store.get('flightPanelOff', false); const LEAST = [300, 214], room = () => { const m = 6, y = ed && !hud.hidden ? hud.getBoundingClientRect().bottom + m : m, x1 = innerWidth - m, y1 = innerHeight - m; return [m, Math.max(m, Math.min(y, y1 - LEAST[1])), x1, y1]; };
+  function seated() {
+    tl.hidden = off; dock.classList.toggle('free', off || !!seat); hud.querySelector('[data-f=panel]')?.setAttribute('aria-pressed', !off); const S = tl.style; if (!seat) { S.left = S.top = S.right = S.bottom = S.width = S.height = ''; return; }
+    const [x0, y0, x1, y1] = room(), w = Math.min(Math.max(seat.w, LEAST[0]), x1 - x0), h = Math.min(Math.max(seat.h, LEAST[1]), y1 - y0); S.right = S.bottom = 'auto'; S.width = w + 'px'; S.height = h + 'px'; S.left = x0 + seat.x * (x1 - x0 - w) + 'px'; S.top = y0 + seat.y * (y1 - y0 - h) + 'px';
+  }
+  function hidePanel() { off = !off; o.store.set('flightPanelOff', off); if (ed) { ed.picked.clear(); ed.onLane = false; ed.over = null; } seated(); }
+  addEventListener('resize', () => { if (ed) seated(); });
+  const bare = e => e.target === tl || e.target === tlA || e.target === tlB || e.target.classList.contains('grip');
+  tl.addEventListener('pointerdown', e => {
+    const side = e.target.dataset.e; if (!ed || e.button || !e.isPrimary || !(side || bare(e))) return; e.preventDefault(); e.stopPropagation(); const el = e.target, b = tl.getBoundingClientRect(); let moved = false; try { el.setPointerCapture(e.pointerId); } catch {} if (!side) tl.classList.add('held');
+    const mv = ev => {
+      const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY, [x0, y0, x1, y1] = room(); if (!moved && Math.hypot(dx, dy) < 3) return; moved = true; let l = b.left, t = b.top, r = b.right, d = b.bottom;
+      if (!side) { l = clamp(l + dx, x0, Math.max(x0, x1 - b.width)); t = clamp(t + dy, y0, Math.max(y0, y1 - b.height)); r = l + b.width; d = t + b.height; }
+      else { if (side.includes('w')) l = clamp(l + dx, x0, Math.max(x0, r - LEAST[0])); if (side.includes('e')) r = clamp(r + dx, Math.min(x1, l + LEAST[0]), x1); if (side.includes('n')) t = clamp(t + dy, y0, Math.max(y0, d - LEAST[1])); if (side.includes('s')) d = clamp(d + dy, Math.min(y1, t + LEAST[1]), y1); }
+      const part = (a, free) => free < 0.5 ? 0 : clamp(a / free, 0, 1); seat = { x: part(l - x0, x1 - x0 - r + l), y: part(t - y0, y1 - y0 - d + t), w: r - l, h: d - t }; seated();
+    };
+    const up = () => { tl.classList.remove('held'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); if (moved) o.store.set('flightPanel', seat); };
+    el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  tl.addEventListener('dblclick', e => { if (!bare(e)) return; seat = null; o.store.set('flightPanel', null); seated(); });
   let scale = 1; for (const t of ['gesturestart', 'gesturechange', 'gestureend']) tl.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); if (!ed || film || fingers.size) return; if (t === 'gesturechange') { const b = tlc.getBoundingClientRect(); zoomAt(e.clientX - b.left, b.width, e.scale / scale); } scale = e.scale; }, { passive: false });   /* Safari's own pinch on a trackpad */
   const fingers = new Map(); let grip = null; const hush = e => { e.preventDefault(); e.stopPropagation(); };
   tl.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch' || !ed || film) return; if (e.isPrimary) { fingers.clear(); grip = null; } fingers.set(e.pointerId, e.clientX); if (fingers.size < 2) return; hush(e); if (fingers.size > 2) return; ed.pinch = true; ed.range = null; try { tl.setPointerCapture(e.pointerId); } catch {} const b = tlc.getBoundingClientRect(), W = b.width - 2 * pad; grip = [...fingers].map(([id, x]) => [id, ed.win[0] + (x - b.left - pad) / W * ed.win[1]]); }, true);
@@ -539,7 +567,7 @@ export function createFlight(o) {
   // the key frames and the path, drawn over the land each frame from the camera as it was drawn
   function paint() {
     const on = !!ed && !film && (!play || play.back); dock.hidden = !on; if (!on) { view.hidden = true; return; }
-    trace(); timeline(); LANES.forEach(paintLane); map(); if (play) { view.hidden = true; sync(); return; }
+    trace(); if (!off) { timeline(); LANES.forEach(paintLane); } map(); if (play) { view.hidden = true; sync(); return; }
     view.hidden = false; const r = devicePixelRatio || 1, W = innerWidth, H = innerHeight, cw = Math.round(W * r), ch = Math.round(H * r);
     if (view.width !== cw || view.height !== ch) { view.width = cw; view.height = ch; }
     g2.setTransform(r, 0, 0, r, 0, 0); g2.clearRect(0, 0, W, H);
@@ -646,7 +674,7 @@ export function createFlight(o) {
     if (e.code === 'Enter' || e.code === 'NumpadEnter') { halt(e); if (!e.repeat) key(); }
     else if (e.code === 'Escape') { halt(e); finish(); }
   }, true);
-  hud.addEventListener('click', e => { const b = e.target.closest('[data-f]'), f = b?.dataset.f; if (!f) return; e.stopPropagation(); if (ed) b.blur();
+  hud.addEventListener('click', e => { const b = e.target.closest('[data-f]'), f = b?.dataset.f; if (!f) return; e.stopPropagation(); if (ed) b.blur(); if (f === 'panel') return hidePanel();
     if (ed && play?.back) { pause(); if (f === 'try' || f === 'pause') return; if (f === 'done') return quit(); }
     if (f === 'key') key(); else if (f === 'end') finish(); else if (f === 'drop') finish(true); else if (f === 'stay') stay(); else if (f === 'pause') pause(); else if (f === 'stop') stop(); else if (f === 'cancel' && film) film.cancel = true;
     else if (f === 'prev') prev(); else if (f === 'next') next(); else if (f === 'go') goTo(ed.sel); else if (f === 'swap') replace(); else if (f === 'ins') insert(false); else if (f === 'del') remove(); else if (f === 'undo') back(ed.undo, ed.redo); else if (f === 'redo') back(ed.redo, ed.undo); else if (f === 'try') preview(); else if (f === 'done') quit(); });

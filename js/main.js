@@ -381,7 +381,7 @@ async function firstFrame(stopped) {
   shadows.sun.set(9, 9, 9); shadows.overAt.set(1e9, 0, 0); rays.seen = false; eyeNew = 4; for (let n = 0; n < 4; n++) shoot(0);
 }
 const sight = new Sight(renderer, shade.u.uNF);
-const flight = createFlight({ sight, depth: () => opaque.depthTexture, me, ground, water, level: () => waterTo, setLevel: v => { waterTo = v; U.uLevel.value = v; }, best, weather, place, mixSeason, prepare: list => trees.prepare(list, renderer), note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
+const flight = createFlight({ store, sight, depth: () => opaque.depthTexture, me, ground, water, level: () => waterTo, setLevel: v => { waterTo = v; U.uLevel.value = v; }, best, weather, place, mixSeason, prepare: list => trees.prepare(list, renderer), note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
   calm: () => ready && $('panel').hidden && $('share').hidden && $('gpu').hidden && !photo.on && !photo.api.studio.isOpen && !attract.on && !travel.going(), allowed: () => ready, render: shoot, loaded: whole, firstFrame,
   canvas: renderer.domElement, took: () => { moving(); $('wx').value = weather.manual || ''; }, away,
   camera, origin: () => [ox, oz], look: (dx, dy) => look(dx, dy), dolly: by => { if (!tele.on && !touches.size) dolly(by); }, halt: () => { push = 0; }, save: (id, f, c) => photo.api.studio.saveFlight(id, f, c) });   /* made before the camera, so that it hears Enter first while a flight is recorded */
