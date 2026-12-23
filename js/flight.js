@@ -184,7 +184,7 @@ export function createFlight(o) {
   }
   function pose(P, t) {
     const u = along(P, t), { i, s, a, b, x, Y, z } = spot(P, u);
-    Object.assign(me, { x, z, y: Y - 1.65, eye: 1.65, swim: false, crouch: false, ...viewAt(P, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
+    o.halt(); Object.assign(me, { x, z, y: Y - 1.65, eye: 1.65, swim: false, crouch: false, ...viewAt(P, u), vx: 0, vy: 0, vz: 0, fly: true, floor: false, zoom: 1 });
     o.setHour(((lerp(a.hour, b.hour, s) % 24) + 24) % 24); if (a.level !== undefined && b.level !== undefined) o.setLevel(lerp(a.level, b.level, s));
     const w = o.weather, A = a.weather, B = b.weather; for (const k of new Set([...Object.keys(A.now), ...Object.keys(B.now)])) { const u = A.now[k] ?? B.now[k], v = B.now[k] ?? A.now[k]; if (typeof u === 'number' && typeof v === 'number') w.now[k] = lerp(u, v, s); }
     for (const k of GROUND) w[k] = lerp(A[k] ?? 0, B[k] ?? 0, s); w.lie = null;   /* the snow of the flight itself, whatever is set in the menu; the setting comes back with the place one came from */
@@ -610,6 +610,11 @@ export function createFlight(o) {
     if (!ed || play || film || e.target !== o.canvas) return; e.stopImmediatePropagation(); const d = down; down = null; if (d?.moved) return;
     const i = nearest(e.clientX, e.clientY); if (i !== null) { ed.sel = i; ed.t = null; ed.onLane = false; ed.picked.clear(); sync(); }
   }, true);
+
+  /* a pinch on the land, on a trackpad, moves the camera forwards and back; the page itself is not magnified while a flight is edited */
+  const pinched = (e, by) => { e.preventDefault(); if (ed && !play && !film && e.target === o.canvas && o.calm()) o.dolly(by); };
+  addEventListener('wheel', e => { if (ed && e.ctrlKey && !e.defaultPrevented) pinched(e, Math.exp(-clamp(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY, -50, 50) * 0.01)); }, { passive: false });
+  let wide = 1; for (const t of ['gesturestart', 'gesturechange', 'gestureend']) addEventListener(t, e => { if (!ed) return; pinched(e, t === 'gesturechange' ? e.scale / wide : 1); wide = e.scale || 1; }, { passive: false });   /* Safari's own */
 
   /* ---------- keys, buttons and the pointer ---------- */
   const halt = e => { e.preventDefault(); e.stopImmediatePropagation(); };
