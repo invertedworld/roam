@@ -10,7 +10,7 @@ import { Plants } from './plants.js';
 import { Water } from './water.js';
 import { Sky, cloudNoise } from './sky.js';
 import { Rays } from './rays.js';
-import { createFlight } from './flight.js';
+import { createFlight } from './flight.js'; import { Sight } from './sight.js';
 import { LowMist } from './lowmist.js';
 import { Weather, KINDS } from './weather.js';
 import { Birds } from './birds.js'; import { Under } from './under.js'; import { Ducks } from './ducks.js';
@@ -374,7 +374,8 @@ async function firstFrame(stopped) {
   lowMist.cx = 1e9; plants.gen += 2; plants.last.set(1e9, 0, 0); shadows.sun.set(9, 9, 9); shadows.overAt.set(1e9, 0, 0); for (let n = 0; n < 60 && !stopped(); n++) { shoot(0); if (n > 4 && lowMist.row < 0) break; await rest(); }
   shadows.sun.set(9, 9, 9); shadows.overAt.set(1e9, 0, 0); rays.seen = false; eyeNew = 4; for (let n = 0; n < 4; n++) shoot(0);
 }
-const flight = createFlight({ me, ground, water, level: () => waterTo, setLevel: v => { waterTo = v; U.uLevel.value = v; }, best, weather, place, mixSeason, prepare: list => trees.prepare(list, renderer), note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
+const sight = new Sight(renderer, shade.u.uNF);
+const flight = createFlight({ sight, depth: () => opaque.depthTexture, me, ground, water, level: () => waterTo, setLevel: v => { waterTo = v; U.uLevel.value = v; }, best, weather, place, mixSeason, prepare: list => trees.prepare(list, renderer), note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
   calm: () => ready && $('panel').hidden && $('share').hidden && $('gpu').hidden && !photo.on && !photo.api.studio.isOpen && !attract.on && !travel.going(), allowed: () => ready, render: shoot, loaded: whole, firstFrame,
   canvas: renderer.domElement, took: () => { moving(); $('wx').value = weather.manual || ''; }, away,
   camera, origin: () => [ox, oz], look: (dx, dy) => look(dx, dy), save: (id, f, c) => photo.api.studio.saveFlight(id, f, c) });   /* made before the camera, so that it hears Enter first while a flight is recorded */

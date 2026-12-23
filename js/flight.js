@@ -13,11 +13,11 @@
 
    o: { me, ground, place(), arrive(place) (resolves once the land there is made), setHour(h) (the hour alone),
         mixSeason(a, b, t), setSeason(k), weather, capture() (the frame as a canvas), keep(canvas) (into the gallery),
-        level() and setLevel(v) (how far the water is raised), water, shutter(), note(text), calm() (no panel or dialog over the land), allowed() (the land is ready),
+        level() and setLevel(v) (how far the water is raised), water, sight and depth() (what can be seen of the path), shutter(), note(text), calm() (no panel or dialog over the land), allowed() (the land is ready),
         render(dt), loaded() (all that is seen has been made), firstFrame(stopped) (draws until the first frame of a film is whole), canvas, best(on) (every graphics setting at its highest, then as before), onChange(busy), away(flight, kind, picture, id) (to the land of a flight),
         camera, origin() ([ox, oz]), look(dx, dy) (turns the view), save(id, flight, picture) (an edited flight into the gallery) } */
 import { clamp, lerp } from './util.js';
-import { mp4Writer, gifWriter } from './video.js';
+import { MOST } from './sight.js'; import { mp4Writer, gifWriter } from './video.js';
 
 const wrap = (a, p) => ((a % p) + p * 1.5) % p - p / 2;   /* an angle or an hour as the nearest way round */
 const GROUND = ['wet', 'soil', 'puddle', 'runoff', 'flood', 'silt', 'erode', 'snow', 'ice', 'frost', 'dew', 'low'];
@@ -354,11 +354,11 @@ export function createFlight(o) {
     if (ed.path && ++ed.age <= 30) return; const P = ed.P, n = P.K.length, line = [], ticks = []; ed.age = 0;
     for (let i = 0; i < n - 1; i++) for (let j = 0; j < 40; j++) { const u = P.T[i] + (P.T[i + 1] - P.T[i]) * j / 40, p = spot(P, u); line.push([p.x, p.Y, p.z, i, u]); }
     const e = spot(P, P.T[n - 1]); line.push([e.x, e.Y, e.z, n - 2, P.T[n - 1]]);
-    for (let t = 1; t < P.dur - 0.5; t++) { const p = spot(P, along(P, t)); ticks.push([p.x, p.Y, p.z]); }
+    for (let t = 1; t < P.dur - 0.5; t++) { const p = spot(P, along(P, t)); ticks.push([p.x, p.Y, p.z, (p.i + p.s) * 40]); }
     ed.path = { line, ticks };
   }
   // the motes: one every two seconds of the playing, each where the eye would be that long after the last
-  const motes = () => { const P = ed.P, c = performance.now() / 1000, out = []; for (let k = 0; k < Math.ceil(P.dur / 2); k++) { const t = (c + k * 2) % P.dur, u = along(P, t); const [i, s] = segment(P, u); out.push([...at(P, i, s), Math.min(1, t / 0.8, (P.dur - t) / 0.8)]); } return out; };
+  const motes = () => { const P = ed.P, c = performance.now() / 1000, out = []; for (let k = 0; k < Math.ceil(P.dur / 2); k++) { const t = (c + k * 2) % P.dur, u = along(P, t); const [i, s] = segment(P, u); out.push([...at(P, i, s), Math.min(1, t / 0.8, (P.dur - t) / 0.8), (i + s) * 40]); } return out; };
   const glow = (g, x, y, r, a) => { const G = g.createRadialGradient(x, y, 0, x, y, r * 3); G.addColorStop(0, `rgba(255,244,200,${a})`); G.addColorStop(0.3, `rgba(240,200,90,${a * 0.55})`); G.addColorStop(1, 'rgba(240,200,90,0)'); g.fillStyle = G; g.beginPath(); g.arc(x, y, r * 3, 0, Math.PI * 2); g.fill(); };
   const knob = (g, p, q, own) => { g.setLineDash([5, 4]); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.lineWidth = 1.4; g.strokeStyle = '#fff3c4'; g.stroke(); g.setLineDash([]);
     g.beginPath(); g.moveTo(q[0], q[1] - 6); g.lineTo(q[0] + 6, q[1]); g.lineTo(q[0], q[1] + 6); g.lineTo(q[0] - 6, q[1]); g.closePath(); g.fillStyle = own ? '#e8c95a' : '#fff'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke(); };
@@ -518,6 +518,20 @@ export function createFlight(o) {
     ed.mapM = M;
   }
 
+  /* What of the path can be seen. Each piece of the line is divided into cells of a few points of the screen, and it is found
+     for each whether the ground, a tree or a stone stands before it. ed.seen: the number of cells in each piece, where they
+     begin in the list, and the list itself, 1 for a cell in view; it is a frame or two old, which does not show */
+  const CELLS = new Float32Array(MOST * 4);
+  function look(line, pts, at, W, H) {
+    const a = o.sight.answer(); if (a && a.tag.ed === ed) { const v = a.seen, s = new Uint8Array(v.length); for (let i = 0; i < v.length; i++) { let n = 0, m = 0; for (let k = Math.max(0, i - 2); k <= Math.min(v.length - 1, i + 2); k++) { n++; m += v[k]; } s[i] = m * 2 > n ? 1 : 0; } ed.seen = { count: a.tag.count, from: a.tag.from, vis: s }; }   /* a cell takes after those about it, so that a twig does not break the line */
+    if (!o.sight.free) return; const long = pts.map((q, j) => { const p = j ? pts[j - 1][0] : null, r = q[0]; if (!p || !r || (p[0] < 0 && r[0] < 0) || (p[0] > W && r[0] > W) || (p[1] < 0 && r[1] < 0) || (p[1] > H && r[1] > H)) return 0; return Math.min(400, Math.hypot(p[0] - r[0], p[1] - r[1])); });
+    const step = Math.max(5, long.reduce((s, v) => s + v, 0) / (MOST * 0.6)), count = [], from = []; let n = 0;
+    for (let j = 1; j < line.length; j++) { const c = Math.max(1, Math.ceil(long[j] / step)), p = line[j - 1], q = line[j]; if (n + c > MOST) return; count.push(c); from.push(n); for (let m = 0; m < c; m++, n++) { const f = (m + 0.5) / c, e = at(lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)), on = e && e[0] > 0 && e[0] < W && e[1] > 0 && e[1] < H; CELLS.set(on ? [e[0] / W, 1 - e[1] / H, e[2], 1] : [0, 0, 0, 0], n * 4); } }
+    o.sight.ask(CELLS, n, { ed, count, from }, o.depth());
+  }
+  // whether a place along the line, counted in its pieces, is in view
+  const inView = p => { const s = ed.seen; if (!s) return true; const j = clamp(Math.floor(p), 0, s.count.length - 1), c = s.count[j]; return !!s.vis[s.from[j] + clamp(Math.floor((p - j) * c), 0, c - 1)]; };
+
   // the key frames and the path, drawn over the land each frame from the camera as it was drawn
   function paint() {
     const on = !!ed && !film && (!play || play.back); dock.hidden = !on; if (!on) { view.hidden = true; return; }
@@ -528,13 +542,20 @@ export function createFlight(o) {
     const M = o.camera.projectionMatrix.clone().multiply(o.camera.matrixWorldInverse).elements, [ox, oz] = o.origin();
     const at = (x, y, z) => { x -= ox; z -= oz; const w = M[3] * x + M[7] * y + M[11] * z + M[15]; return w < 0.05 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * W, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * H, w]; };
     const pts = ed.path.line.map(q => [at(q[0], q[1], q[2]), q[3]]);
-    const stroke = (wd, col, which) => { g2.lineWidth = wd; g2.strokeStyle = col; g2.beginPath();
-      for (let j = 1; j < pts.length; j++) { const a = pts[j - 1][0], b = pts[j][0]; if (a && b && which(pts[j - 1][1])) { g2.moveTo(a[0], a[1]); g2.lineTo(b[0], b[1]); } } g2.stroke(); };
+    look(ed.path.line, pts, at, W, H);
+    /* the line in runs, each wholly in view or wholly hidden, and of one colour; a hidden run is drawn as a row of dots */
+    const runs = [], seen = ed.seen?.count.length === pts.length - 1 ? ed.seen : null; let run = null;
+    for (let j = 1; j < pts.length; j++) {
+      const a = pts[j - 1][0], b = pts[j][0]; if (!a || !b) { run = null; continue; } const gold = pts[j - 1][1] === ed.sel && ed.t == null, c = seen ? seen.count[j - 1] : 1, p = ed.path.line[j - 1], q = ed.path.line[j]; let was = a;
+      for (let m = 0; m < c; m++) { const on = !seen || !!seen.vis[seen.from[j - 1] + m], f = (m + 1) / c, e = m === c - 1 ? b : at(lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)); if (!e) { run = null; continue; } if (!run || run.on !== on || run.gold !== gold) runs.push(run = { on, gold, pts: [was] }); run.pts.push(e); was = e; }
+    }
+    const stroke = (wd, col, which, dots) => { g2.lineWidth = wd; g2.strokeStyle = col; g2.setLineDash(dots ? [0, 9] : []); for (const r of runs) if (which(r)) { g2.beginPath(); r.pts.forEach((p, i) => i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1])); g2.stroke(); } g2.setLineDash([]); };
     g2.lineJoin = g2.lineCap = 'round';
-    stroke(4.5, 'rgba(0,0,0,.32)', () => true); stroke(1.8, 'rgba(255,255,255,.8)', i => i !== ed.sel || ed.t != null); stroke(2.8, '#e8c95a', i => i === ed.sel && ed.t == null);
+    stroke(5.4, 'rgba(0,0,0,.4)', r => !r.on, true); stroke(3.2, 'rgba(255,255,255,.85)', r => !r.on && !r.gold, true); stroke(3.8, 'rgba(240,210,100,.95)', r => !r.on && r.gold, true);
+    stroke(4.5, 'rgba(0,0,0,.32)', r => r.on); stroke(1.8, 'rgba(255,255,255,.8)', r => r.on && !r.gold); stroke(2.8, '#e8c95a', r => r.on && r.gold);
     g2.fillStyle = 'rgba(255,255,255,.9)'; g2.strokeStyle = 'rgba(0,0,0,.4)'; g2.lineWidth = 1;
-    for (const q of ed.path.ticks) { const p = at(q[0], q[1], q[2]); if (!p) continue; g2.beginPath(); g2.arc(p[0], p[1], 2, 0, Math.PI * 2); g2.fill(); g2.stroke(); }
-    for (const q of motes()) { const p = at(q[0], q[1], q[2]); if (p && p[2] > 1.5) glow(g2, p[0], p[1], clamp(90 / p[2], 2.2, 5), q[3]); }   /* the motes, nearer ones larger */
+    for (const q of ed.path.ticks) { const p = at(q[0], q[1], q[2]); if (!p || !inView(q[3])) continue; g2.beginPath(); g2.arc(p[0], p[1], 2, 0, Math.PI * 2); g2.fill(); g2.stroke(); }
+    for (const q of motes()) { const p = at(q[0], q[1], q[2]); if (p && p[2] > 1.5) glow(g2, p[0], p[1], clamp(90 / p[2], 2.2, 5), q[3] * (inView(q[4]) ? 1 : 0.35)); }   /* the motes, nearer ones larger */
     ed.marks = []; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = '600 10px system-ui, sans-serif';
     ed.f.keys.forEach((k0, i) => {
       const k = { ...k0, ...turned(ed.P, ed.P.T[i], k0) }, Y = k.y + (k.eye ?? 1.65), p = at(k.x, Y, k.z); if (!p) return; const cp = Math.cos(k.pitch), q = at(k.x - Math.sin(k.yaw) * cp * 4, Y + Math.sin(k.pitch) * 4, k.z - Math.cos(k.yaw) * cp * 4), sel = i === ed.sel && ed.t == null, R = sel ? 10 : 8;
