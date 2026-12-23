@@ -64,6 +64,8 @@ export const ICON = {
   compass: svg('<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
   backup: svg('<path d="M4.5 8.5h15v11h-15zM3.5 4.5h17v4h-17zM10 12h4"/>'),
   restore: svg('<path d="M12 20V9M7.5 13.5L12 9l4.5 4.5M5 4.5h14"/>'),
+  export: svg('<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 13v6.5h14V13"/>'),
+  import: svg('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 13v6.5h14V13"/>'),
   play: svg('<path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/>'),
   pen: svg('<path d="M4.5 19.5l1-4.2L15.8 5a1.8 1.8 0 0 1 2.6 0l.6.6a1.8 1.8 0 0 1 0 2.6L8.7 18.5z"/><path d="M13.8 7l3.2 3.2"/>'),
 };
@@ -133,7 +135,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
 .gal header{position:relative}
 .gal header .prog{position:absolute;left:0;right:0;bottom:-1px;height:3px;background:rgba(245,233,215,.08)}
 .gal header .prog i{display:block;height:100%;width:0;background:var(--verdigris,#7cc3ad);transition:width .12s linear}
-@media (max-width:640px){.gal header .bk span{display:none}.gal header .bk{width:40px;padding:0}}
+@media (max-width:640px){.gal header .bk span{display:none}.gal header .bk{width:38px;padding:0;flex:none}}
 .gal button,.art button{font:500 .95rem/1 var(--font-body,system-ui);color:var(--plaster,#f5e9d7);background:var(--g-raise2);border:1px solid transparent;border-radius:4px;
   padding:0 14px;height:38px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s,opacity .12s}
 @media (hover:hover){.gal button:hover:not(:disabled),.art button:hover:not(:disabled){background:rgba(245,233,215,.18)}}
@@ -254,6 +256,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
   gal.innerHTML = `<header><h2>Gallery</h2><span class="sum"></span>
       <button class="bk" data-a="backup" title="Save every picture and its details in a zip file">${ICON.backup}<span>Back up</span></button>
       <button class="bk" data-a="restore" title="Add the pictures from a backup">${ICON.restore}<span>Restore</span></button>
+      ${flight ? `<button class="bk" data-a="import" title="Add a flight from a file">${ICON.import}<span>Import flight</span></button>` : ''}
       <button class="ib" data-a="close" title="Close (G)" aria-label="Close">${ICON.close}</button>
       <div class="prog" role="progressbar" aria-label="Loading the pictures" hidden><i></i></div></header>
     <div class="body"><div class="sheet"></div><div class="split" role="separator" aria-orientation="vertical" aria-label="Resize"></div>
@@ -261,6 +264,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
         <div class="foot"><div class="info"></div>
           <button class="pri" data-a="play" title="Play the flight" hidden>${ICON.play}<span>Play</span></button>
           <button data-a="edit" title="Edit the key frames of the flight" hidden>${ICON.pen}<span>Edit</span></button>
+          <button data-a="export" title="Save the flight as a file, to edit on another machine" hidden>${ICON.export}<span>Export</span></button>
           <button data-a="mp4" title="Make the flight into an MP4 film and download it" hidden>${ICON.download}<span>MP4</span></button>
           <button data-a="gif" title="Make the flight into an animated GIF and download it" hidden>${ICON.download}<span>GIF</span></button>
           <button class="pri" data-a="art" title="Art Studio">${ICON.easel}<span>Art Studio</span></button>
@@ -427,7 +431,7 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     $(gal, '[data-a="art"]').disabled = !(sel && !sel.w && n <= 1);
     $(gal, '[data-a="go"]').hidden = !goTo; $(gal, '[data-a="go"]').disabled = !(sel && n <= 1 && sceneOfItem(sel.p, sel.w));
     const fl = !!(flight && sel && !sel.w && n <= 1 && isFlight(sel.p));   /* a flight is played or made into a film; its picture is not painted, copied or downloaded */
-    for (const k of ['play', 'edit', 'mp4', 'gif']) $(gal, `[data-a="${k}"]`).hidden = !fl; for (const k of ['art', 'cp', 'dl']) $(gal, `[data-a="${k}"]`).hidden = fl;
+    for (const k of ['play', 'edit', 'export', 'mp4', 'gif']) $(gal, `[data-a="${k}"]`).hidden = !fl; for (const k of ['art', 'cp', 'dl']) $(gal, `[data-a="${k}"]`).hidden = fl;
     $(gal, '[data-a="mp4"]').disabled = !canMP4();
   }
   // every item in the order of the sheet: each photo, newest first, followed by its artworks
@@ -563,10 +567,32 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     else if ((a === 'mp4' || a === 'gif') && sel && isFlight(sel.p) && flight) { const f = sel.p.meta.flight, c = sel.p.canvas; close(); flight.film(f, a, c); }
     else if (a === 'backup') backup();
     else if (a === 'restore') pickBackup();
+    else if (a === 'import') pickFlights();
+    else if (a === 'export' && sel && isFlight(sel.p)) exportFlight(sel.p);
     else if (a === 'rs-yes') restoreConfirmed();
     else if (a === 'rs-no') { rask.hidden = true; pendingRestore = null; }
     else if (a === 'go' && sel && goTo) { const it = sel.w || sel.p; if (sceneOfItem(sel.p, sel.w)) goThere(sel.p, sel.w, big.contains(it.canvas) ? it.canvas : big); }
   });
+
+  /* ---------- a flight as a file (js/flight-file.js): an imported one is added as another flight, beside any it was made from ---------- */
+  async function exportFlight(p) {
+    try { const { writeFlight } = await import('../js/flight-file.js'), blob = writeFlight(p.meta.flight, p.canvas, p.meta.fov), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = `roam-flight-${p.n}-${stamp(Date.now())}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+    catch (e) { console.warn('The flight could not be exported:', e); showRestoreNote('The flight could not be exported', String(e.message || e)); }
+  }
+  function pickFlights() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json'; inp.multiple = true; inp.hidden = true;
+    gal.querySelectorAll('input[type=file]').forEach(x => x.remove()); gal.append(inp);
+    inp.addEventListener('change', () => { const l = [...inp.files]; inp.remove(); if (l.length) importFlights(l); }); inp.click();
+  }
+  async function importFlights(files) {
+    const wrong = []; let last = null;
+    for (const f of files) try {
+      if (photos.length >= KEEP) throw new Error(`The gallery holds ${KEEP} photos and flights, the most it can. Delete one to make room.`);
+      const { readFlight } = await import('../js/flight-file.js'), c = await readFlight(f); add(c); last = photos[photos.length - 1];
+    } catch (e) { wrong.push((files.length > 1 ? f.name + ': ' : '') + String(e.message || e)); }
+    if (last) { select(last, null); build(); } if (wrong.length) showRestoreNote(wrong.length > 1 ? 'Some flights could not be imported' : 'The flight could not be imported', wrong.join(' '));
+  }
 
   /* ---------- backing up and restoring: every photo and its artworks, with their details, in one zip file ----------
      The archive holds gallery.json, which lists the photos oldest first, each with its number, time and details and
@@ -846,6 +872,6 @@ export function createGallery({ renderer, scene, camera, origin, onClose, onLoad
     return true;
   }
 
-  return { add, saveFlight, open, close, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
+  return { add, saveFlight, exportFlight, importFlights, open, close, download, handleKey, photos, goThere, backupBlob, readBackup, restoreConfirmed, get isOpen() { return !gal.hidden; }, get artOpen() { return !art.hidden; },
     get settings() { return QS; }, openArt: i => openArt(photos[i]), select: (i, j) => select(photos[i], j == null ? null : photos[i].works[j]) };
 }
