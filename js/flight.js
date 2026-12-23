@@ -268,14 +268,23 @@ export function createFlight(o) {
   const rate = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : v.toFixed(0)) + ' m/s';
   async function edit(f, pic, id) {
     if (rec || play || film || !f?.keys?.length) return; if (ed) quit(); if (foreign(f, 'edit', pic, id)) return;
-    const { speed: _s, pace: _p, ...rest } = f; ed = { f: { ...rest, keys: f.keys.map(({ speed, ...k }) => k), speeds: plan(f).speeds.map(q => [...q]), turns: Object.fromEntries(TURNS.map(k => [k, (f.turns?.[k] || []).map(q => [...q])])) }, id, sel: 0, picked: new Set(), range: null, onLane: false, win: [0, 1], was: -1, pinch: false, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap() };
-    replan(); showEdit(); changed(); document.exitPointerLock?.(); await goTo(0);
+    const { speed: _s, pace: _p, ...rest } = f; ed = { f: { ...rest, keys: f.keys.map(({ speed, ...k }) => k), speeds: plan(f).speeds.map(q => [...q]), turns: Object.fromEntries(TURNS.map(k => [k, (f.turns?.[k] || []).map(q => [...q])])) }, id, sel: 0, picked: new Set(), range: null, onLane: false, win: [0, 1], was: -1, pinch: false, t: null, P: null, path: null, marks: [], stale: false, age: 0, map: null, born: new WeakMap(), undo: [], redo: [], last: '' };
+    replan(); ed.last = JSON.stringify(ed.f); showEdit(); changed(); document.exitPointerLock?.(); await goTo(0);
   }
   function replan() { ed.P = plan(ed.f); ed.f.dur = ed.P.dur; ed.path = null; ed.t = null; ed.map = null; }
-  function save(poster) { if (ed && ed.id != null) o.save?.(ed.id, JSON.parse(JSON.stringify(ed.f)), poster); }
+  /* Undo and redo: the flight as it was before each edit, a hundred of them at most, from the beginning of the editing. An
+     edit is recorded when it is finished, so that a drag is one step; until then there is nothing to undo */
+  function record() { if (!ed) return; const now = JSON.stringify(ed.f); if (now === ed.last) return; ed.undo.push(ed.last); if (ed.undo.length > 100) ed.undo.shift(); ed.redo.length = 0; ed.last = now; sync(); }
+  function back(from, to) {
+    if (!ed || film || play || !from.length || JSON.stringify(ed.f) !== ed.last) return; const was = ed.f, f = JSON.parse(from[from.length - 1]), same = (a, b) => JSON.stringify(a) === JSON.stringify(b); to.push(ed.last); ed.last = from.pop(); ed.picked.clear(); ed.over = null;
+    if (!same(was.keys[0], f.keys[0])) ed.stale = true; const n = f.keys.length;
+    if (n !== was.keys.length) { let i = 0; while (i < n - 1 && same(was.keys[i], f.keys[i])) i++; ed.f = f; ed.sel = i; ed.onLane = false; replan(); } else { ed.f = f; f.keys.forEach((k, i) => { if (!same(k, was.keys[i])) { ed.sel = i; ed.t = null; ed.onLane = false; } }); reshape(); ed.map = null; }
+    if (!same(was.turns, f.turns)) { scrub(along(ed.P, head()), 1e-6); settle(); } sync(); save();
+  }
+  function save(poster) { record(); if (ed && ed.id != null) o.save?.(ed.id, JSON.parse(JSON.stringify(ed.f)), poster); }
   function showEdit() {
     show(`<button data-f="prev" title="Previous key frame (Page Down)" aria-label="Previous key frame">‹</button><span class="n"></span><button data-f="next" title="Next key frame (Page Up)" aria-label="Next key frame">›</button><i class="sep"></i>`
-      + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here, after the chosen one or at the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i>`
+      + `<button data-f="go" title="Go to the key frame">Go to</button><button data-f="swap" title="Replace the key frame with the view from here (Enter)">Replace</button><button data-f="ins" title="Insert a key frame from the view here, after the chosen one or at the playhead (I); before the chosen one (Shift+I)">Insert</button><button data-f="del" title="Delete the key frame (Delete)">Delete</button><i class="sep"></i><button data-f="undo" title="Undo (⌘Z or Ctrl Z)">Undo</button><button data-f="redo" title="Redo (⇧⌘Z or Ctrl Y)">Redo</button><i class="sep"></i>`
       + `<b title="The length of the flight"></b><i class="sep"></i>`
       + `<button data-f="try" title="Play or pause the flight (Space)">Play</button><button data-f="done" title="Finish editing (Escape)">Done</button>`);
     hud.className = 'edit'; sync();
@@ -287,7 +296,7 @@ export function createFlight(o) {
     if (play) { if (!play.back) return; const [i] = segment(play.P, along(play.P, play.t)); q('.n').textContent = `Between ${i + 1} and ${i + 2}`; q('[data-f=try]').textContent = 'Pause'; return; }
     const i = ed.sel, mid = ed.t != null;
     q('.n').textContent = mid ? `Between ${i + 1} and ${i + 2}` : `Key frame ${i + 1} of ${n}`; q('[data-f=prev]').disabled = i === 0 && !mid; q('[data-f=next]').disabled = i === n - 1;
-    q('[data-f=del]').disabled = n <= 2 || mid; q('[data-f=swap]').disabled = mid; q('[data-f=try]').textContent = 'Play';
+    q('[data-f=del]').disabled = n <= 2 || mid; q('[data-f=swap]').disabled = mid; q('[data-f=try]').textContent = 'Play'; q('[data-f=undo]').disabled = !ed.undo.length; q('[data-f=redo]').disabled = !ed.redo.length;
     q('b').textContent = mmss(ed.P.dur);
   }
   async function goTo(i) {
@@ -299,14 +308,14 @@ export function createFlight(o) {
   function replace() {
     if (!ed || ed.t != null) return; const i = ed.sel, k = ed.f.keys[i] = here();
     ed.born.set(k, performance.now()); unturn(i); sync(); o.shutter?.(); o.note(`Key frame ${i + 1} replaced`);
-    if (i === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
+    record(); if (i === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
   // a new key frame from the view here: at the playhead when it lies between two, otherwise after the chosen one (or before it)
   function insert(before) {
     if (!ed) return; const at = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[0] + 1 : before ? ed.sel : ed.sel + 1, part = ed.t != null ? segment(ed.P, along(ed.P, ed.t))[1] : 0.5;
     const k = here(), i = at - 1;   /* the nodes of a divided segment go to its two halves */
     move(p => p <= i || at === ed.f.keys.length ? p : p >= at ? p + 1 : p - i < part ? i + (p - i) / part : at + (p - i - part) / (1 - part)); ed.f.keys.splice(at, 0, k); ed.born.set(k, performance.now()); ed.sel = at; unturn(at); sync(); o.shutter?.(); o.note(`Key frame ${at + 1} inserted`);
-    if (at === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
+    record(); if (at === 0) { ed.stale = false; o.capture().then(c => save(c), () => save()); } else save();
   }
   function remove() {
     if (!ed || ed.t != null) return; const n = ed.f.keys.length; if (n <= 2) return o.note('A flight needs two key frames');
@@ -584,6 +593,7 @@ export function createFlight(o) {
   const typing = () => { const el = document.activeElement; return el && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName); };
   addEventListener('keydown', e => {
     if (film) { if (e.code === 'Escape') film.cancel = true; return halt(e); }
+    if (ed && (e.metaKey || e.ctrlKey) && !e.altKey && /^[zy]$/i.test(e.key) && !document.activeElement?.matches?.('input[type=text],textarea') && o.calm()) { halt(e); stopPlay(); return /y/i.test(e.key) || e.shiftKey ? back(ed.redo, ed.undo) : back(ed.undo, ed.redo); }
     if (play) { if (/^(Shift|Control|Alt|Meta)/.test(e.code)) return; halt(e); if (e.repeat) return; if (play.back) { if (e.code === 'Space') pause(); else if (e.code === 'Escape') stop(); } else if (e.code === 'Space') stay(); else stop(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (ed) {
@@ -607,7 +617,7 @@ export function createFlight(o) {
   hud.addEventListener('click', e => { const b = e.target.closest('[data-f]'), f = b?.dataset.f; if (!f) return; e.stopPropagation(); if (ed) b.blur();
     if (ed && play?.back) { pause(); if (f === 'try' || f === 'pause') return; if (f === 'done') return quit(); }
     if (f === 'key') key(); else if (f === 'end') finish(); else if (f === 'drop') finish(true); else if (f === 'stay') stay(); else if (f === 'pause') pause(); else if (f === 'stop') stop(); else if (f === 'cancel' && film) film.cancel = true;
-    else if (f === 'prev') prev(); else if (f === 'next') next(); else if (f === 'go') goTo(ed.sel); else if (f === 'swap') replace(); else if (f === 'ins') insert(false); else if (f === 'del') remove(); else if (f === 'try') preview(); else if (f === 'done') quit(); });
+    else if (f === 'prev') prev(); else if (f === 'next') next(); else if (f === 'go') goTo(ed.sel); else if (f === 'swap') replace(); else if (f === 'ins') insert(false); else if (f === 'del') remove(); else if (f === 'undo') back(ed.undo, ed.redo); else if (f === 'redo') back(ed.redo, ed.undo); else if (f === 'try') preview(); else if (f === 'done') quit(); });
   // while a flight plays, the pointer neither turns the view nor takes the mouse; a movement shows the buttons for a moment
   let shown = 0;
   for (const t of ['mousemove', 'pointermove', 'wheel', 'mousedown', 'pointerdown', 'mouseup', 'pointerup', 'click', 'touchstart', 'touchmove']) addEventListener(t, e => {
