@@ -404,7 +404,8 @@ export function createFlight(o) {
   /* The lanes, beneath the timeline and to the same scale: the way along the path from left to right, and upward the speed,
      from 0.1 to 50 m/s on a logarithmic scale, or an angle added to the pitch, the roll or the yaw of the view. One lane at
      a time is open, and is edited; a press on another opens that. A node is dragged up and down and from side to side,
-     between those on either side of it, and holds to the lane's middle value unless Shift is down; the line
+     between those on either side of it, with Shift from side to side only and with Control up and down only, and holds to the
+     lane's middle value unless Option is down; the line
      between two nodes is dragged up and down with the node at each end of it, the rest staying as it is, and an empty lane is
      dragged as a whole, a node being made at its start and its end; a double click makes a node,
      or takes away the one beneath it. A click on a node picks it, and a drag over the lane away from the line picks all
@@ -437,21 +438,21 @@ export function createFlight(o) {
     l.out.textContent = l.text(l.at(P, now));
   }
   function press(l, e) {
-    if (!ed || film || e.button || ed.drag != null) return; e.preventDefault(); e.stopPropagation(); if (play?.back) pause(); if (play) return; ed.onLane = true; if (l !== open) { tap = null; return show1(l); } try { l.cv.setPointerCapture(e.pointerId); } catch {}
+    if (!ed || film || (e.button && !(e.button === 2 && e.ctrlKey)) || ed.drag != null) return; e.preventDefault(); e.stopPropagation(); if (play?.back) pause(); if (play) return; ed.onLane = true; if (l !== open) { tap = null; return show1(l); } try { l.cv.setPointerCapture(e.pointerId); } catch {}
     const { b, X, U, N, H } = geom(l), x0 = e.clientX - b.left, y0 = e.clientY - b.top, near = e.pointerType === 'touch' ? 20 : 10, i = nodeAt(x0, y0, near), was = l.get().map(q => [...q]), now = performance.now(), twice = tap && now - tap.t < 400 && Math.hypot(x0 - tap.x, y0 - tap.y) < near; let moved = false; tap = twice ? null : { t: now, x: x0, y: y0 };
-    const mid = l.up(l.mid), hold = (n, ev) => !ev.shiftKey && Math.abs(n - mid) * H < 7 ? l.mid : l.down(n), ends = () => [[0, l.mid], [ed.P.T.length - 1, l.mid]], shown = p => { if (l.key !== 'speed') scrub(p === null ? along(ed.P, head()) : wayTo(ed.P, p), 1e-6); };
+    const mid = l.up(l.mid), hold = (n, ev) => !ev.altKey && Math.abs(n - mid) * H < 7 ? l.mid : l.down(n), ends = () => [[0, l.mid], [ed.P.T.length - 1, l.mid]], shown = p => { if (l.key !== 'speed') scrub(p === null ? along(ed.P, head()) : wayTo(ed.P, p), 1e-6); };
     const picked = ed.picked, whole = i < 0 && onLine(x0, y0, e.pointerType === 'touch' ? 14 : 8), had = i >= 0 && picked.has(i), before = new Set(picked);
     if (i >= 0) { if (e.shiftKey) picked.add(i); else if (!had) { picked.clear(); picked.add(i); } } else if (!e.shiftKey) picked.clear();
     ed.pinch = false; const seg = whole ? part(U(x0)) : null; ed.drag = i >= 0 ? i : seg || 'range'; const mine = ed, way = was.map(q => wayTo(ed.P, q[0]));
     const mv = ev => {
-      const x = ev.clientX - b.left, y = ev.clientY - b.top; if (ed !== mine || (!moved && Math.hypot(x - x0, y - y0) < 3)) return; if (!moved) { moved = true; tap = null; }
+      const x = ev.clientX - b.left, y = ev.clientY - b.top; if (ed !== mine || (!moved && Math.hypot(x - x0, y - y0) < 3)) return; if (!moved) { moved = true; tap = null; if (i >= 0 && e.shiftKey && !had) { picked.clear(); picked.add(i); } }   /* Shift adds to those picked with a click; in a drag it holds the level, and what was picked before stays where it is */
       if (i < 0 && !whole) { ed.range = [x0, x]; picked.clear(); if (ev.shiftKey) for (const j of before) picked.add(j); l.get().forEach(([p], j) => { const q = X(wayTo(ed.P, p)); if (q >= Math.min(x0, x) - 4 && q <= Math.max(x0, x) + 4) picked.add(j); }); return; }
       if (i < 0) { if (!was.length) was.push(...ends()); const n = seg.map(j => l.up(was[j][1])), d = clamp((y0 - y) / H, -Math.min(...n), 1 - Math.max(...n)), level = n.every(v => v === n[0]); l.set(was.map(([p, v], j) => { const k = seg.indexOf(j); return [p, k < 0 ? v : level ? hold(n[k] + d, ev) : l.down(n[k] + d)]; })); reshape(); shown(null); }
       else {   /* the nodes picked go together, each between those on either side that stay, and the one held sets where they stop */
         const end = ed.P.T[ed.P.T.length - 1], gap = end * 0.0005 * ed.win[1], n = was.map(q => l.up(q[1])); let lo = -1e9, hi = 1e9, dn = -1e9, up = 1e9;
         for (const j of picked) { lo = Math.max(lo, (j ? (picked.has(j - 1) ? -1e9 : way[j - 1] + gap) : 0) - way[j]); if (j && picked.has(j - 1)) lo = Math.max(lo, -way[j]); hi = Math.min(hi, (j < was.length - 1 ? (picked.has(j + 1) ? end : way[j + 1] - gap) : end) - way[j]); dn = Math.max(dn, -n[j]); up = Math.min(up, 1 - n[j]); }
-        const go = Math.abs(x - x0) < 3 && l.get()[i][0] === was[i][0] ? 0 : clamp(U(x) - U(x0), lo, Math.max(lo, hi)); let d = clamp((y0 - y) / H, dn, up); const held = !ev.shiftKey && Math.abs(n[i] + d - mid) * H < 7; if (held) d = clamp(mid - n[i], dn, up);
-        l.set(was.map(([p, v], j) => !picked.has(j) ? [p, v] : [go ? placeOf(placeAt(ed.P, way[j] + go)) : p, held && j === i ? l.mid : l.down(n[j] + d)])); reshape(); shown(l.get()[i][0]);
+        const along = ev.shiftKey, upright = ev.ctrlKey && !along, go = upright ? 0 : Math.abs(x - x0) < 3 && l.get()[i][0] === was[i][0] ? 0 : clamp(U(x) - U(x0), lo, Math.max(lo, hi)); let d = along ? 0 : clamp((y0 - y) / H, dn, up); const held = !along && !ev.altKey && Math.abs(n[i] + d - mid) * H < 7; if (held) d = clamp(mid - n[i], dn, up);
+        l.set(was.map(([p, v], j) => !picked.has(j) ? [p, v] : [go ? placeOf(placeAt(ed.P, way[j] + go)) : p, along ? v : held && j === i ? l.mid : l.down(n[j] + d)])); reshape(); shown(l.get()[i][0]);
       }
       sync();
     };
@@ -468,7 +469,7 @@ export function createFlight(o) {
     l.cv.addEventListener('pointermove', e => { if (!ed || l !== open || ed.drag != null || e.pointerType === 'touch') return; const b = l.cv.getBoundingClientRect(), i = nodeAt(e.clientX - b.left, e.clientY - b.top); const line = i < 0 && onLine(e.clientX - b.left, e.clientY - b.top); ed.over = i >= 0 ? i : line ? part(wayU(e.clientX - b.left, b.width)) : null; l.cv.style.cursor = i >= 0 ? 'move' : line ? 'ns-resize' : ''; });
     l.cv.addEventListener('pointerleave', () => { if (ed && l === open) ed.over = null; });
   }
-  show1(LANES[0]);
+  show1(LANES[0]); tl.addEventListener('contextmenu', e => e.preventDefault());   /* on a Mac a drag with Control down would otherwise open the menu */
   tl.addEventListener('wheel', e => { if (!ed || film) return; e.preventDefault(); e.stopPropagation(); if (ed.drag != null) return; ed.over = null; const b = tlc.getBoundingClientRect(); if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - b.left, b.width, Math.exp(-clamp(e.deltaY, -50, 50) * 0.012)); else { const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0; if (d) frame(ed.win[0] + d / (b.width - 2 * pad) * ed.win[1], ed.win[1]); } }, { passive: false });
   /* The panel of the timeline is moved by its upper edge, or wherever there is nothing else in it, and sized by its edges and
      corners. It keeps within the window, below the buttons. What is kept, in the browser too, is its size and its place as a
@@ -617,10 +618,10 @@ export function createFlight(o) {
     });
   }
   drag(tlc, x => { let b = null, bd = 7; for (const [i, X] of ed.ticks || []) if (Math.abs(X - x) <= bd) { bd = Math.abs(X - x); b = i; } return b; },
-    x => { const W = tlc.getBoundingClientRect().width; scrub(wayU(x, W), 6 / (W - 2 * pad) * ed.win[1] * ed.P.T[ed.P.T.length - 1]); });
+    x => { const W = tlc.getBoundingClientRect().width; scrub(wayU(x, W), 1e-6); });   /* the playhead goes past the key frames without holding to them; a click on one goes to it */
   drag(mapc, (x, y) => { for (const [w, X, Y] of ed.mh || []) if (Math.hypot(X - x, Y - y) <= 9) return { h: w }; let b = null, bd = 11; for (const [i, X, Y] of ed.pins || []) { const d = Math.hypot(X - x, Y - y); if (d <= bd) { bd = d; b = i; } } return b; },
     (x, y, k) => { if (k?.h !== undefined) { const m = ed.map, S = mapc.getBoundingClientRect().width, h = handles(ed.P, ed.sel)[k.h]; if (h) bend(ed.sel, k.h, [(x / S - 0.5) * m.span + m.cx, h[1], (y / S - 0.5) * m.span + m.cz]); return; }
-      if (!ed.path || !ed.mapM) return; let best = null, bd = 1e9; for (const q of ed.path.line) { const [X, Y] = ed.mapM(q[0], q[2]), d = Math.hypot(X - x, Y - y); if (d < bd) { bd = d; best = q; } } if (best) scrub(best[4], 0.5); });
+      if (!ed.path || !ed.mapM) return; let best = null, bd = 1e9; for (const q of ed.path.line) { const [X, Y] = ed.mapM(q[0], q[2]), d = Math.hypot(X - x, Y - y); if (d < bd) { bd = d; best = q; } } if (best) scrub(best[4], 1e-6); });
   mapc.addEventListener('dblclick', e => { if (!bendable()) return; const b = mapc.getBoundingClientRect(); if ((ed.mh || []).some(([, X, Y]) => Math.hypot(X - (e.clientX - b.left), Y - (e.clientY - b.top)) <= 9)) unbend(ed.sel); });
   /* a handle dragged in the air keeps to the level it is at, and with Shift is raised or lowered */
   function hold(e, which) {
