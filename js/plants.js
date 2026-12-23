@@ -113,7 +113,7 @@ export class Plants {
   setOrigin(ox, oz) { this.ox = ox; this.oz = oz; this.last.set(1e9, 0, 0); }
   update(x, y, z, agl, cam) {
     const T = PLANT_TILE, R = this.R; this.tick = (this.tick || 0) + 1; if (agl < 80) for (let j = Math.floor((z - R) / T); j <= Math.floor((z + R) / T); j++) for (let i = Math.floor((x - R) / T); i <= Math.floor((x + R) / T); i++) {
-      const d = Math.hypot(Math.max(i * T - x, 0, x - i * T - T), Math.max(j * T - z, 0, z - j * T - T)); if (d > R) continue; const k = i + ',' + j; let t = this.tiles.get(k); if (!t) { t = { k, x: i * T, z: j * T }; this.tiles.set(k, t); t.job = this.pool.run({ t: 'plants', x: t.x, z: t.z }, [t.x - 220, t.z - 220, t.x + 252, t.z + 252], 0.3 + d / 200); t.job.then(a => { if (a) { t.a = a; this.dirty = true; } }); } t.used = this.tick;
+      const d = Math.hypot(Math.max(i * T - x, 0, x - i * T - T), Math.max(j * T - z, 0, z - j * T - T)); if (d > R) continue; const k = i + ',' + j; let t = this.tiles.get(k); if (!t) { t = { k, x: i * T, z: j * T }; this.tiles.set(k, t); t.job = this.pool.run({ t: 'plants', x: t.x, z: t.z }, [t.x - 220, t.z - 220, t.x + 252, t.z + 252], 0.3 + d / 200); t.job.then(a => { t.done = true; if (a) { t.a = a; this.dirty = true; } }); } t.used = this.tick;
     }
     if (this.tick % 40 === 0) for (const t of this.tiles.values()) if (t.used < this.tick - 200) { t.job.cancelled = true; this.tiles.delete(t.k); }
     // tiles that have newly arrived are taken in together, a few times a second

@@ -363,8 +363,19 @@ function best(on) {
   if (on === !!wasSet) return; const d = on ? BEST.detail : wasSet.ground; if (on) { wasSet = { opt: { ...opt }, auto, ground: ground.detail }; Object.assign(opt, BEST, { scale: Math.max(Math.min(2, 3840 / Math.max(innerWidth, innerHeight)), Math.min(1, opt.scale)) }); auto = 1; } else { Object.assign(opt, wasSet.opt); auto = wasSet.auto; wasSet = null; }
   ground.detail = d; for (const p of ground.pieces.values()) if (p.ready) p.u.uPiece.value.w = ground.reach(p.l); shadows.resize(opt.shadow); ground.thin(opt.grass); trees.FAR = opt.reach; trees.impU.uFade.value.z = opt.reach; water.u.uWQ.value = opt.water; resize();
 }
+/* whether all that is seen from here has been made and put in the picture: the ground, every tree as far as they are drawn, the water, the plants */
+const whole = () => { if (ground.missing || trees.dirty || plants.dirty) return false; for (const t of trees.tiles.values()) if (t.used === trees.tick && !t.u && !t.empty) return false; for (const t of water.tiles.values()) if (t.used >= water.tick - 10 && !t.done) return false; for (const t of plants.tiles.values()) if (t.used === plants.tick && !t.done) return false; return true; };
+// a frame of a film: what comes into it is there at once, without fading in
+const shoot = dt => { plants.instant = true; water.flood(me.x, me.z); draw(dt); };
+/* The first frame of a film. The land is drawn until all of it has been there for a dozen frames, and then the shadows, the
+   low mist, the plants and the eye's adjustment, which are otherwise worked out little by little, are found again from the whole */
+async function firstFrame(stopped) {
+  const t0 = performance.now(), rest = () => new Promise(r => setTimeout(r, 30)); for (let n = 0; n < 12 && performance.now() - t0 < 120000 && !stopped(); n = whole() ? n + 1 : 0) { shoot(0); await rest(); }
+  lowMist.cx = 1e9; plants.gen += 2; plants.last.set(1e9, 0, 0); shadows.sun.set(9, 9, 9); shadows.overAt.set(1e9, 0, 0); for (let n = 0; n < 60 && !stopped(); n++) { shoot(0); if (n > 4 && lowMist.row < 0) break; await rest(); }
+  shadows.sun.set(9, 9, 9); shadows.overAt.set(1e9, 0, 0); rays.seen = false; eyeNew = 4; for (let n = 0; n < 4; n++) shoot(0);
+}
 const flight = createFlight({ me, ground, water, level: () => waterTo, setLevel: v => { waterTo = v; U.uLevel.value = v; }, best, weather, place, mixSeason, prepare: list => trees.prepare(list, renderer), note, arrive: p => arriveAt(p, true), setHour: h => { hour = h; }, setSeason: k => setSeason(k, true), capture: () => photo.api.capture(), keep: c => photo.api.studio.add(c), shutter: () => sound.shutter(),
-  calm: () => ready && $('panel').hidden && $('share').hidden && $('gpu').hidden && !photo.on && !photo.api.studio.isOpen && !attract.on && !travel.going(), allowed: () => ready, render: dt => { water.flood(me.x, me.z); draw(dt); }, loaded: () => ground.missing === 0 && trees.missing === 0,
+  calm: () => ready && $('panel').hidden && $('share').hidden && $('gpu').hidden && !photo.on && !photo.api.studio.isOpen && !attract.on && !travel.going(), allowed: () => ready, render: shoot, loaded: whole, firstFrame,
   canvas: renderer.domElement, took: () => { moving(); $('wx').value = weather.manual || ''; }, away,
   camera, origin: () => [ox, oz], look: (dx, dy) => look(dx, dy), save: (id, f, c) => photo.api.studio.saveFlight(id, f, c) });   /* made before the camera, so that it hears Enter first while a flight is recorded */
 const photo = createPhoto({ flight: { play: (f, c) => flight.play(f, c), film: (f, kind, c) => flight.film(f, kind, c), edit: (f, c, id) => flight.edit(f, c, id) }, renderer, scene, camera, canvas: cv, origin: origin3, allowed: () => ready && $('panel').hidden, onShutter: () => sound.shutter(), sceneOf: place, onCopy: ok => note(ok === 'saved' ? 'Picture saved to Downloads' : ok ? 'Picture copied' : 'The picture could not be copied'),

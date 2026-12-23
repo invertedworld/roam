@@ -14,7 +14,7 @@
    o: { me, ground, place(), arrive(place) (resolves once the land there is made), setHour(h) (the hour alone),
         mixSeason(a, b, t), setSeason(k), weather, capture() (the frame as a canvas), keep(canvas) (into the gallery),
         level() and setLevel(v) (how far the water is raised), water, shutter(), note(text), calm() (no panel or dialog over the land), allowed() (the land is ready),
-        render(dt), loaded(), canvas, best(on) (every graphics setting at its highest, then as before), onChange(busy), away(flight, kind, picture, id) (to the land of a flight),
+        render(dt), loaded() (all that is seen has been made), firstFrame(stopped) (draws until the first frame of a film is whole), canvas, best(on) (every graphics setting at its highest, then as before), onChange(busy), away(flight, kind, picture, id) (to the land of a flight),
         camera, origin() ([ox, oz]), look(dx, dy) (turns the view), save(id, flight, picture) (an edited flight into the gallery) } */
 import { clamp, lerp } from './util.js';
 import { mp4Writer, gifWriter } from './video.js';
@@ -237,8 +237,8 @@ export function createFlight(o) {
       const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d', { willReadFrequently: kind === 'gif' }); g.imageSmoothingQuality = 'high';
       w = kind === 'gif' ? gifWriter(W, H, fps) : await mp4Writer(W, H, fps);
       for (let f = 0; f < N && !film.cancel; f++) {
-        pose(P, f / fps); o.render(f ? 1 / fps : 0);
-        for (let n = 0; (!o.loaded() || (f === 0 && n < 8)) && n < 250 && !film.cancel; n++) { await new Promise(r => setTimeout(r, 40)); o.render(0); }   /* the land about each frame is made before it is kept */
+        pose(P, f / fps); if (f) o.render(1 / fps); else await o.firstFrame(() => film.cancel);
+        for (let n = 0; f && !o.loaded() && n < 250 && !film.cancel; n++) { await new Promise(r => setTimeout(r, 40)); o.render(0); }   /* the land about each frame is made before it is kept */
         g.drawImage(src, 0, 0, W, H); await w.add(out, f);
         bar.style.width = (100 * (f + 1) / N).toFixed(1) + '%'; pc.textContent = Math.floor(100 * (f + 1) / N) + ' %'; if (f % 3 === 2) await new Promise(r => setTimeout(r, 0));
       }
