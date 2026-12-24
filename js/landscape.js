@@ -266,9 +266,7 @@ export function ground(x0, z0, size) {
 }
 
 /* ---------- water ---------- */
-/* how far the raised water spreads from an edge point (x, z), whose level is y, along (dx, dz): as far as it was given, unless the ground has fallen away by there */
-const reachOf = (R, x, z, y, dx, dz, hold, k) => { let r = hold[k]; if (hold[0] > 90) return r; const up = hold[0], top = Math.min(r, up * 12); r = top; for (let n = 0; n < 5 && r > 0.05; n++) { if (R.at(x + dx * r, z + dz * r, O).h > y + up - 0.3) return n ? r : hold[k]; r *= 0.6; } return 0; };
-export function water(x0, z0, size) {
+export function water(x0, z0, size, step = 0.5) {
   const still = new Float32Array(1024).fill(-1e9), margin = new Float32Array(1024).fill(-1e9), pools = [];   // margin: the ground about a lake that its water covers only when the level is raised
   for (let b = 0; b < 32; b++) for (let a = 0; a < 32; a++) { const x = x0 + a * 16, z = z0 + b * 16; let m = 0; for (let e = 0; e < 4; e++) m = Math.max(m, lakeAt(x + (e & 1) * 15.99, z + (e >> 1) * 15.99)); if (m > 0.25) { lakeAt(x + 8, z + 8); if (LK.level < -1e8) continue; margin[b * 32 + a] = LK.level; if (m > 0.7) still[b * 32 + a] = LK.level; pools.push([a * 16, b * 16, LK.level]); } }
   const list = [], ends = new Map(), key = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20), R = new Region(x0 - 40, z0 - 40, size + 80, 0.5);
@@ -293,45 +291,30 @@ export function water(x0, z0, size) {
   }
   if (!list.length && !pools.length) return null;
   const at = (s, e) => joints.get(key(s[e], s[e + 1])); for (const p of list) if (p[9] >= STREAM_A && p[9] < 5e7) { p[2] = settled(at(p, 0)); p[6] = settled(at(p, 4)); }
-  /* How far the water at each joint can rise when its level is raised, and how far it then spreads to the left and the right: as
-     far as the banks hold it. Where a stream runs along a ledge or a ridge the ground falls away beside it, and there the water
-     stays at the brim. The brim changes only gradually along the stream; and a stream that leaves a lake rises with the lake */
-  const holds = new Map(), OPEN = [99, 10, 10], TURN = [0, 0.6, -0.6].map(a => [Math.cos(a), Math.sin(a)]); {
-    const all = [...joints.values()].filter(n => ends.has(key(n.x, n.z))); for (const n of all) {
-      n.lake = lakeAt(n.x, n.z) > 0.5 ? 99 : 0; n.cap = 2; n.rays = null; if (n.lake) continue; const y = settled(n), v = ends.get(key(n.x, n.z)), l = Math.hypot(v[0], v[1]) + 1e-6, sx = -v[1] / l, sz = v[0] / l, wide = n.hw * 1.55 + 1.1 * smooth(0.2, 1, n.hw) + 0.15; n.wide = wide; n.rays = [];
-      for (const sg of [-1, 1]) { const rays = TURN.map(([c, s]) => { const dx = (sx * c - sz * s) * sg, dz = (sz * c + sx * s) * sg, r = []; for (const d of [(n.hw + wide) / 2, wide + 0.4, wide + 2, wide + 4, wide + 7, wide + 10]) { const h = R.at(n.x + dx * d, n.z + dz * d, O).h - y; r.push([d - wide, h]); if (h > 2) break; } return r; }), tops = rays.map(r => Math.max(...r.map(e => e[1]))); n.rays.push(rays); n.cap = Math.min(n.cap, Math.max(0.03, Math.min(tops[0], Math.max(tops[1], tops[2])) - 0.05)); }
-    }
-    const near = []; for (const n of all) for (const [m, l] of n.from) if (m.cap !== undefined) near.push([m, n, l]);
-    for (let again = true, k = 0; again && k < 40; k++) { again = false; for (const [a, b, l] of near) for (const [p, q] of [[a, b], [b, a]]) { if (!p.lake && q.cap > p.cap + 0.15 * l + 1e-4) { q.cap = p.cap + 0.15 * l; again = true; } } }
-    for (let again = true, k = 0; again && k < 40; k++) { again = false; for (const [a, b, l] of near) { const v = Math.min(2, a.lake || a.cap) - 0.3 * l; if ((a.lake || a.out) && v > b.cap) { b.cap = v; b.out = again = true; } } }
-    for (const n of all) holds.set(key(n.x, n.z), n.lake ? OPEN : [n.cap, ...n.rays.map(rays => { let far = 1e9; for (const r of rays) { const e = r.find(e => e[1] >= n.cap); if (e) far = Math.min(far, Math.max(0, e[0]) + 0.4); if (r === rays[0] && far < 1e9) break; } return far < 1e9 ? far : Math.min(10, n.cap * 5); })]);
-  }
-  const holdAt = (s, e) => (s[9] >= STREAM_A && s[9] < 5e7 && holds.get(key(s[e], s[e + 1]))) || OPEN;
   // falls: how far the water has just dropped at each point, which wears off along the pool below
   const churn = new Map(), falls = []; list.sort((a, b) => b[2] - a[2]); for (const s of list) {
     if (s[9] < STREAM_A) continue; const a = key(s[0], s[1]), b = key(s[4], s[5]), l = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, d = s[2] - s[6], c = churn.get(a) || [0, 0, 0], steep = d / l > 0.75;
     const wild = (s[10] + s[11]) / 2, v = steep ? [Math.min(1.3, c[0] + d * 0.42 * smooth(0.12, 0.6, s[3])), c[1] + d, 0] : [c[0] * Math.exp(-l / 2.4), 0, 0]; if (!steep && c[1] > 1 && s[3] > 0.25) falls.push(s[0] - x0, s[2], s[1] - z0, c[1], Math.max(s[3], 0.3), (s[4] - s[0]) / l, (s[5] - s[1]) / l, s[9]); v[0] = Math.max(v[0], 0.75 * wild * smooth(0.03, 0.2, d / l)); if (v[0] > (churn.get(b)?.[0] || 0)) churn.set(b, v);
   }
   /* the streams are drawn as one surface on the points of the ground (surface.js); the strips of the pieces are kept beside it, for finding the stream at a place */
-  const LO = [0, 0], M = streamSurface(R, x0, z0, size, SEG, STREAM_A, 5e7, (e, t) => { const S = R.S, a = key(S[e], S[e + 1]), b = key(S[e + 4], S[e + 5]), g = holds.get(a) || OPEN, h = holds.get(b) || OPEN; LO[0] = lerp(churn.get(a)?.[0] || 0, churn.get(b)?.[0] || 0, t); LO[1] = lerp(Math.min(2, g[0]), Math.min(2, h[0]), t); return LO; });
-  const strips = list.length, n = strips + pools.length, pos = new Float32Array(n * 12), flow = new Float32Array(n * 16), foam = new Float32Array(n * 4), hold = new Float32Array(n * 12).fill(99), idx = new Uint32Array(n * 6); let lo = 1e9, hi = -1e9;
+  const G = step === 0.5 ? R : new Region(x0 - 40, z0 - 40, size + 80, step), M = streamSurface(G, x0, z0, size, SEG, STREAM_A, 9e8, (e, t) => { const S = G.S; return lerp(churn.get(key(S[e], S[e + 1]))?.[0] || 0, churn.get(key(S[e + 4], S[e + 5]))?.[0] || 0, t); });
+  const strips = list.length, n = strips + pools.length, pos = new Float32Array(n * 12), flow = new Float32Array(n * 16), foam = new Float32Array(n * 4), hold = new Float32Array(n * 4).fill(99), idx = new Uint32Array(n * 6); let lo = 1e9, hi = -1e9;
   list.forEach((s, i) => {
     let y0 = 0; for (let e = 0; e < 2; e++) {
       const o = e * 4, v = ends.get(key(s[o], s[o + 1])), l = Math.hypot(v[0], v[1]) + 1e-6, sl = Math.hypot(s[4] - s[0], s[5] - s[1]) + 1e-6, ok = (v[0] * (s[4] - s[0]) + v[1] * (s[5] - s[1])) / (l * sl) > 0.5, tx = ok ? v[0] / l : (s[4] - s[0]) / sl, tz = ok ? v[1] / l : (s[5] - s[1]) / sl, hw = s[o + 3], rill = s[9] < STREAM_A, wide = rill ? hw + 0.25 : hw * 1.55 + 1.1 * smooth(0.2, 1, hw) + 0.15; let y = s[o + 2];
       if (rill) { y = R.at(s[o], s[o + 1], O).h + 0.015; if (e) y = Math.min(y, y0); y0 = y; }
       for (let d = 0; d < 2; d++) {
-        const k = i * 4 + e * 2 + d, sg = d ? 1 : -1, end = null, to = end ? end[0] : wide; pos[k * 3] = s[o] - x0 - tz * to * sg; pos[k * 3 + 1] = end ? Math.min(y, end[1]) : y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * to * sg; lo = Math.min(lo, pos[k * 3 + 1]); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
-        const held = holdAt(s, o); hold.set(held, k * 3); if (!rill) hold[k * 3 + 1 + d] = end ? 0 : reachOf(R, pos[k * 3] + x0, pos[k * 3 + 2] + z0, y, -tz * sg, tx * sg, held, 1 + d);
+        const k = i * 4 + e * 2 + d, sg = d ? 1 : -1; pos[k * 3] = s[o] - x0 - tz * wide * sg; pos[k * 3 + 1] = y; pos[k * 3 + 2] = s[o + 1] - z0 + tx * wide * sg; lo = Math.min(lo, pos[k * 3 + 1]); hi = Math.max(hi, y); foam[k] = rill ? 0 : churn.get(key(s[o], s[o + 1]))?.[0] || 0; { const out = rill ? 0 : smooth(0.5, 1.8, v[2] / v[3]) * 0.3; pos[k * 3] += tx * out; pos[k * 3 + 2] += tz * out; }
         flow[k * 4] = tx; flow[k * 4 + 1] = tz; flow[k * 4 + 2] = v[2] / v[3]; flow[k * 4 + 3] = rill ? -(0.2 + s[9] / STREAM_A) : hw;
       }
     }
-    const k = i * 4; if (s[9] < STREAM_A || s[9] >= 5e7) idx.set([k, k + 1, k + 2, k + 2, k + 1, k + 3], i * 6);
+    const k = i * 4; if (s[9] < STREAM_A) idx.set([k, k + 1, k + 2, k + 2, k + 1, k + 3], i * 6);
   });
   pools.forEach(([x, z, y], i) => { const k = (strips + i) * 4; for (let e = 0; e < 4; e++) { pos.set([x + (e & 1) * 16, y, z + (e >> 1) * 16], (k + e) * 3); flow.set([1, 0, 0, 99], (k + e) * 4); foam[k + e] = lakeAt(x0 + x + (e & 1) * 15.999, z0 + z + (e >> 1) * 15.999); } idx.set([k, k + 2, k + 1, k + 2, k + 3, k + 1], (strips + i) * 6); lo = Math.min(lo, y); hi = Math.max(hi, y); });
   // how clear the water is: high streams and tarns let the light far down, and the water clouds with peat and silt on its way to the valley rivers
   const clearOf = P => { const r = new Float32Array(P.length / 3); for (let q = 0; q < r.length; q++) r[q] = smooth(18, 150, P[q * 3 + 1] - baseLevel(x0 + P[q * 3])); return r; };
   // (the large rivers, which alone have a plain to flood, are marked with -1)
-  const rivers = r => { list.forEach((s, i) => { if (s[9] >= 5e7) r.fill(-1, i * 4, i * 4 + 4); }); return r; };
+  const rivers = r => { M.big.forEach(q => { r[n * 4 + q] = -1; }); list.forEach((s, i) => { if (s[9] >= 5e7) r.fill(-1, i * 4, i * 4 + 4); }); return r; };
   const side = new Float32Array(n * 4); for (let q = 0; q < n * 4; q++) side[q] = q & 1 ? 1 : -1;
   if (M.idx.length) {   // the strips stay in the list, for finding the water's level; only the sheets are drawn in their place
     const join = (a, b, T) => { const r = new T(a.length + b.length); r.set(a); r.set(b, a.length); return r; }, v = n * 4;

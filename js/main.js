@@ -39,7 +39,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: false,
 const scene = new THREE.Scene(), wet = new THREE.Scene(), camera = new THREE.PerspectiveCamera(opt.fov, 1, 0.18, 16000), shadows = new Shadows(opt.shadow), sky = new Sky(renderer, scene), weather = new Weather(), sound = new Sound(); sound.vol = opt.vol; sound.on = !store.get('mute', false);
 for (const s of [scene, wet, shadows.scene]) s.matrixWorldAutoUpdate = true;
 for (const m of [...shadows.maps, shadows.hill]) { renderer.setRenderTarget(m); renderer.clear(); } renderer.setRenderTarget(null);
-const pool = new Pool(clamp((navigator.hardwareConcurrency || 4) - 2, 2, 10), seedNumber(seed)); const ground = new Ground(scene, shadows.scene, pool), trees = new Trees(renderer, scene, shadows.scene, pool), plants = new Plants(scene, shadows.scene, pool), water = new Water(wet, pool); water.height = (x, z) => ground.heightAt(x, z); ground.detail = opt.detail;
+const pool = new Pool(clamp((navigator.hardwareConcurrency || 4) - 2, 2, 10), seedNumber(seed)); const ground = new Ground(scene, shadows.scene, pool), trees = new Trees(renderer, scene, shadows.scene, pool), plants = new Plants(scene, shadows.scene, pool), water = new Water(wet, pool); water.height = (x, z) => ground.heightAt(x, z); water.ground = ground; ground.detail = opt.detail;
 const world = { height: (x, z) => ground.heightAt(x, z), cover: (x, z) => ground.coverAt(x, z), water: (x, z) => water.levelAt(x, z), flower: (x, z, R) => plants.flower(x, z, R), wind: U.uWind.value }, birds = new Birds(scene, shadows.scene, world), ducks = new Ducks(scene, shadows.scene, world), insects = new Insects(scene, world);
 
 /* ---------- rain ---------- */
