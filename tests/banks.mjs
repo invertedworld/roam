@@ -1,0 +1,7 @@
+/* Finds where the ground beside a stream stands lower than its water, which the drawn surface can only follow down: node tests/banks.mjs [seed] [x0 z0 size] */
+const D = process.env.ROAM || new URL('..', import.meta.url).pathname, { setSeed, seedNumber } = await import(D + '/js/util.js'), lf = await import(D + '/js/landform.js'), L = await import(D + '/js/landscape.js');
+const [seed = 'ALBION', X = 0, Z = 0, S = 512] = process.argv.slice(2).map((v, i) => i ? +v : v), T = lf.TILE, N = 512; setSeed(seedNumber(seed));
+for (let j = Math.floor((Z - 1000) / T); j <= Math.floor((Z + S + 1000) / T); j++) for (let i = Math.floor((X - 1000) / T); i <= Math.floor((X + S + 1000) / T); i++) L.addTile(lf.makeTile(i, j));
+const bad = []; let points = 0, ms = 0; for (let z = Z; z < Z + S; z += N) for (let x = X; x < X + S; x += N) { const t = performance.now(), w = L.water(x, z, N); ms += performance.now() - t; if (w?.unbanked) { bad.push(...w.unbanked); points += w.side.length - w.fine; } }
+bad.sort((a, b) => b[0] - a[0]); const g = []; for (const b of bad) { const q = g.find(q => Math.hypot(q[1] - b[1], q[2] - b[2]) < 6); if (q) q.n++; else g.push(Object.assign(b, { n: 1 })); }
+console.log(seed, X, Z, 'points', points, 'banks below the water', bad.length, 'in', g.length, 'places; over 0.5 m', bad.filter(b => b[0] > 0.5).length, '; built in', Math.round(ms), 'ms'); for (const q of g.slice(0, 6)) console.log(`  ${q[0].toFixed(2)} m at ${q[1].toFixed(1)},${q[2].toFixed(1)}; half width ${q[3].toFixed(1)}, ${q.n} points`);
