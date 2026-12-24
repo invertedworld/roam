@@ -8,7 +8,7 @@ import { U } from './gfx.js';
 import { hash, clamp, lerp, smooth, gnoise } from './util.js';
 const S = (name, cover, heap, base, depth, cirrus, rain, wind, mist, haze, dark, temp, hours, o = {}) => ({ name, v: { cover, heap, base, depth, cirrus, rain, wind, mist, haze, dark, temp, thunder: 0, showers: 0, snow: 0, ...o }, hours });
 export const KINDS = {
-  clear: S('Clear sky', 0, 0, 1350, 480, 0, 0, 0.12, 0, 0.3, 0, 20, 9), fine: S('Fine', 0.17, 1, 1350, 480, 0.2, 0, 0.14, 0, 0.35, 0, 19, 9), fair: S('Fair', 0.34, 1, 1150, 900, 0.3, 0, 0.32, 0, 0.2, 0.1, 17, 8), high: S('High cloud', 0.16, 0.6, 1500, 400, 0.95, 0, 0.28, 0, 0.5, 0, 16, 4), overcast: S('Overcast', 0.93, 0.3, 850, 900, 0.3, 0, 0.36, 0.02, 0.6, 0.4, 13, 4),
+  clear: S('Clear sky', 0, 0, 1350, 480, 0, 0, 0.12, 0, 0.3, 0, 20, 9), fine: S('Fine', 0.17, 1, 1350, 480, 0.2, 0, 0.14, 0, 0.35, 0, 19, 9), fair: S('Fair', 0.34, 1, 1150, 900, 0.3, 0, 0.32, 0, 0.2, 0.1, 17, 8), high: S('High cloud', 0, 0, 1500, 400, 0.95, 0, 0.28, 0, 0.5, 0, 16, 4), overcast: S('Overcast', 0.93, 0.3, 850, 900, 0.3, 0, 0.36, 0.02, 0.6, 0.4, 13, 4),
   rain: S('Rain', 1, 0.15, 560, 1900, 0, 0.5, 0.5, 0.12, 0.9, 0.7, 11, 5), drizzle: S('Drizzle', 1, 0.05, 330, 700, 0, 0.16, 0.22, 0.4, 1, 0.45, 12, 4), squall: S('Heavy rain', 1, 0.5, 520, 2800, 0, 1, 0.95, 0.16, 0.9, 1, 10, 2), showers: S('Showers', 0.44, 1, 800, 2100, 0.15, 0, 0.55, 0, 0.1, 0.45, 12, 9, { showers: 1 }), thunder: S('Thunderstorm', 0.86, 0.85, 700, 3400, 0.2, 0.85, 0.55, 0.06, 0.6, 1, 16, 3, { thunder: 1 }), mist: S('Mist', 0.3, 0.7, 1200, 450, 0.2, 0, 0.03, 1, 0.8, 0, 9, 3),
   snow: S('Snow', 1, 0.1, 450, 1500, 0, 0.38, 0.28, 0.12, 0.85, 0.5, -4, 5, { snow: 1 })
 };
@@ -19,8 +19,10 @@ export class Weather {
   constructor() { this.hours = 0; this.i = -1; this.end = 0; this.manual = null; this.now = { ...KINDS.fair.v }; this.kind = 'fair'; this.wet = 0.1; this.soil = 0.45; this.puddle = 0.12; this.runoff = 0; this.flood = 0.05; this.silt = 0.05; this.erode = 0.35; this.run = 0; this.dir = -0.8; this.flash = 0; this.next = 3; this.strikes = []; this.off = [0, 0]; this.bow = 0; this.plan = ['fair', 'fine']; this.season = 'summer'; this.snow = 0; this.ice = 0; this.frost = 0; this.temp = 15; this.dew = 0; this.low = 0; }
   pick() { if (!this.plan.length) { const r = hash(this.i, 3, 700); this.plan = r < 0.55 ? FRONT.filter((_, k) => hash(this.i, k, 701) < 0.86) : r < 0.75 ? ['fine', 'fine', 'thunder', 'fair'] : r < 0.9 ? ['fair', 'showers', 'fair'] : ['overcast', 'drizzle', 'fair']; } this.i++; this.kind = this.plan.shift(); if (this.season === 'winter' && this.kind === 'thunder') this.kind = 'snow'; if (this.season === 'winter' && this.kind === 'fine' && hash(this.i, 2, 706) < 0.3) this.kind = 'snow'; this.end = this.hours + KINDS[this.kind].hours * (0.7 + 0.7 * hash(this.i, 1, 702)); }
   set(kind) { this.manual = kind; if (!kind) this.end = 0; }
-  // the chosen weather at once, with the ground as that weather leaves it after a few hours
+  // the chosen weather at once, with the ground as that weather leaves it after a few hours. The streams, which take far longer to
+  // clear and to fall, start as they are in settled weather, so that none is left brown or in flood by the weather before
   jump(hour, sunY) {
+    this.runoff = 0; this.flood = this.silt = 0.05;
     const { soil, erode } = this; this.update(0, hour, sunY, this.origin || [0, 0], true); if (this.now.showers) for (let i = 0; i < 400 && this.now.rain < 0.5; i++) { this.hours += 0.05; this.update(0, hour, sunY, this.origin || [0, 0], true); }
     const at = this.hours, end = this.end; this.end = 1e9; for (let i = 0; i < 40; i++) { this.hours = at; this.update(0.1, hour, sunY, this.origin || [0, 0], true); } this.hours = at; this.end = end; this.soil = soil; this.erode = erode; this.flash = 0; this.twice = 0; this.next = 3; this.strikes.length = 0;
   }
