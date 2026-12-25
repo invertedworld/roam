@@ -48,6 +48,15 @@ const RIM = [];   // the pieces of stream whose bed or bank a point lies in: pie
 const SURF = { level: 0, i: 0, pool: 0 }, BROKEN = { part: 0, by: 0 }, NEAR = { i: 0, t: 0 };
 const ragged = (g, hw, area) => area > 5e7 ? 0 : Math.max(smooth(0, 0.25, g), smooth(0.9, 1.8, hw));   // how far the lips of a stream's falls run aslant
 
+/* The hill's bed of rock is a surface of its own, tilted a little, and a cliff stands where the hillside cuts it. What breaks up
+   a cliff belongs to the place along that line: a buttress runs out from the hill and a gully runs up into it. So the relief of a
+   point is looked up from the place on the line straight up or down the slope from it, rise metres of height away, with
+   a little of its own place (OWN) for variety; and it is given in metres out from the hill, which the slope (ON.g) turns into metres of
+   height, so that a gentle slope is broken no more deeply than a steep one. Relief that varied as much up the slope as along it would rise faster than the hill does in
+   places, and the face, which steepens whatever it is given, would stand there as towers with gaps behind them. */
+const OWN = 0.12, ON = { x: 0, z: 0, g: 0 };
+function onLine(x, z, rise) { const a = V.gx + 0.055, b = V.gz - 0.034, g = Math.max(0.04, a * a + b * b), k = (1 - OWN) * rise / g; ON.g = Math.sqrt(g); ON.x = x + a * k; ON.z = z + b * k; }
+
 /* ---------- a region: the streams and paths near a piece of ground, sorted into bins ---------- */
 export class Region {
   constructor(x0, z0, size, cell) {
@@ -127,19 +136,21 @@ export class Region {
     // outcrops: where a hard bed comes to the surface on a steep slope it stands out as a crag. The beds lie tilted, few of
     // them are hard, and each is broken along its length by gullies, so that no two crags are alike or run far
     if (c < 32 && slope > 0.2 && rel > 40) {
-      const u = H + 0.055 * x - 0.034 * z + 30 * gnoise(x / 610, z / 610, 216), T = 46, rag = 7 * gnoise(x / 37, z / 37, 217) + 3 * gnoise(x / 13, z / 13, 218) + 1.2 * gnoise(x / 4.3, z / 4.3, 229), bed = (u + rag) / T, n = Math.floor(bed), t = bed - n, hard = hash(n, 7, 230);
-      const part = gnoise(x / 170 + n * 5.3, z / 170, 214) + 0.42 * gnoise(x / 46 + n * 3.1, z / 46, 215), a = (1 - smooth(0, 0.3, crag)) * smooth(40, 90, rel) * smooth(0.26, 0.5, slope) * smooth(0.5 - 0.45 * alp, 0.78, hard) * smooth(0.12 - 0.12 * alp, 0.42, part);
-      if (a > 0.01) { const m = 0.34 + 0.34 * hash(n, 8, 230), k = 0.1 + 0.1 * hash(n, 9, 230), up = smooth(m - k, m + k, t) - t; h += a * T * 0.4 * up * Math.sin(Math.PI * t) ** 0.5 * f(40); rock = a * smooth(m - k * 1.15, m - k * 0.5, t) * (1 - smooth(m + k * 0.6, m + k * 1.2, t)); gravel = 0.75 * a * smooth(0.05, 0.4, gnoise(x / 24, z / 24, 231) + 0.25) * (1 - smooth(m - k * 1.6, m - k * 0.9, t)) * smooth(0, 0.2, t); }
+      const u = H + 0.055 * x - 0.034 * z + 30 * gnoise(x / 610, z / 610, 216), T = 46, bed = u / T, n = Math.floor(bed), t0 = bed - n, hard = hash(n, 7, 230), m = 0.34 + 0.34 * hash(n, 8, 230); onLine(x, z, (m - t0) * T); const X = ON.x, Z = ON.z;
+      const rag = ON.g * (15 * gnoise(X / 37, Z / 37, 217) + 6 * gnoise(X / 13, Z / 13, 218) + 1.6 * gnoise(X / 4.3, Z / 4.3, 229)), t = clamp(t0 + rag / T * smooth(0, 0.2, t0) * (1 - smooth(0.8, 1, t0)), 0, 1);
+      const part = gnoise(X / 170 + n * 5.3, Z / 170, 214) + 0.42 * gnoise(X / 46 + n * 3.1, Z / 46, 215), a = (1 - smooth(0, 0.3, crag)) * smooth(40, 90, rel) * smooth(0.26, 0.5, slope) * smooth(0.5 - 0.45 * alp, 0.78, hard) * smooth(0.12 - 0.12 * alp, 0.42, part);
+      if (a > 0.01) { const k = 0.1 + 0.1 * hash(n, 9, 230), up = smooth(m - k, m + k, t) - t0; h += a * T * 0.4 * up * Math.sin(Math.PI * t0) ** 0.5 * f(40); rock = a * smooth(m - k * 1.15, m - k * 0.5, t) * (1 - smooth(m + k * 0.6, m + k * 1.2, t)); gravel = 0.75 * a * smooth(0.05, 0.4, gnoise(x / 24, z / 24, 231) + 0.25) * (1 - smooth(m - k * 1.6, m - k * 0.9, t)) * smooth(0, 0.2, t); }
     }
     /* cliffs: the slope is gathered up into one steep face of broken rock, with gentler ground above and below it. The ragged
        edge of the bed throws out buttresses and lets in gullies, and narrow ledges run across the face */
     if (crag > 0.02 && c <= 32) {
-      const T = 46, r1 = 1 - 2 * Math.abs(gnoise(x / 44, z / 44, 245)), r2 = block(3 * gnoise(x / 17, z / 17, 246), bk) / 3, r3 = block(2 * gnoise(x / 5.2, z / 5.2, 247), bk) / 2 * f(5.2), r4 = gnoise(x / 1.9, z / 1.9, 248) * f(1.9);
-      const u = (H + 0.055 * x - 0.034 * z + 34 * gnoise(x / 540, z / 540, 249) + 7 * r1 * f(44) + 5 * r2 * f(17) + 1.7 * r3 * (1 - smooth(0.9, 2, c)) + 0.55 * r4) / T, n = Math.floor(u), t = u - n, part = gnoise(x / 260 + n * 4.7, z / 260, 250) + 0.3 * r1;
+      const T = 46, u = (H + 0.055 * x - 0.034 * z + 34 * gnoise(x / 540, z / 540, 249)) / T, n = Math.floor(u), t0 = u - n, m = 0.4 + 0.2 * hash(n, 13, 230); onLine(x, z, (m - t0) * T); const X = ON.x, Z = ON.z;
+      const r1 = 1 - 2 * Math.abs(gnoise(X / 44, Z / 44, 245)), r2 = block(3 * gnoise(X / 17, Z / 17, 246), bk) / 3, r3 = block(2 * gnoise(X / 5.2, Z / 5.2, 247), bk) / 2 * f(5.2), r4 = gnoise(X / 1.9, Z / 1.9, 248) * f(1.9);
+      const rag = ON.g * (13 * r1 * f(44) + 9 * r2 * f(17) + 2.8 * r3 * (1 - smooth(0.9, 2, c)) + 0.5 * r4), t = clamp(t0 + rag / T * smooth(0, 0.2, t0) * (1 - smooth(0.8, 1, t0)), 0, 1), part = gnoise(X / 260 + n * 4.7, Z / 260, 250) + 0.3 * r1;
       const a = crag * (0.62 + 0.24 * hash(n, 11, 230)) * smooth(0.16, 0.34, hash(n, 12, 230)) * smooth(-0.35, 0.05, part);
       if (a > 0.01) {
-        const m = 0.4 + 0.2 * hash(n, 13, 230), k0 = 0.066 + 0.035 * hash(n, 14, 230), k = Math.max(k0, 2.6 * c * slope / T), s = clamp((t - m + k) / (2 * k), 0, 1), w = 0.5 * r1 + 0.7 * r2 + 0.3 * r3, v = s * 5 + w, e = Math.floor(v), led = (e + smooth(0.42, 0.95, v - e) - w) / 5, up = lerp(s * s * (3 - 2 * s), clamp(led, 0, 1), 0.85 * smooth(0, 0.12, s) * (1 - smooth(0.88, 1, s)) * (1 - smooth(0.6, 2.4, c)));
-        h += a * T * (up - t); wall = smooth(0.12, 0.4, a) * smooth(m - 1.25 * k, m - 0.85 * k, t) * (1 - smooth(m + 0.9 * k + 1.6 * c * slope / T, m + 1.35 * k + 2.4 * c * slope / T, t)); rock = Math.max(rock, wall);
+        const k0 = 0.066 + 0.035 * hash(n, 14, 230), k = Math.max(k0, 2.6 * c * slope / T), s = clamp((t - m + k) / (2 * k), 0, 1), w = 0.5 * r1 + 0.7 * r2 + 0.3 * r3, v = s * 5 + w, e = Math.floor(v), led = (e + smooth(0.42, 0.95, v - e) - w) / 5, up = lerp(s * s * (3 - 2 * s), clamp(led, 0, 1), 0.85 * smooth(0, 0.12, s) * (1 - smooth(0.88, 1, s)) * (1 - smooth(0.6, 2.4, c)));
+        h += a * T * (up - t0); wall = smooth(0.12, 0.4, a) * smooth(m - 1.25 * k, m - 0.85 * k, t) * (1 - smooth(m + 0.9 * k + 1.6 * c * slope / T, m + 1.35 * k + 2.4 * c * slope / T, t)); rock = Math.max(rock, wall);
 /* scree: what falls from the face lies piled against it at the angle at which loose stone rests, in fans that spread
            from the gullies, their lower edge breaking up into the grass */
         const base = Math.max(0.12, m - k0), fan = 1 - smooth(-0.35, 0.65, r1 + 0.35 * r2), d = t / base, heap = smooth(0.12, 0.34, a) * (0.3 + 0.7 * fan), ragged_ = 0.42 * (gnoise(x / 13, z / 13, 251) + 0.5 * gnoise(x / 4.3, z / 4.3, 270));
@@ -179,9 +190,9 @@ export class Region {
         const i = bi, hw0 = lerp(S[i + 3], S[i + 7], bt), hw = Math.max(hw0, c * 0.7), side = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * S[i + 8];
         sw = hw0; level = lerp(S[i + 2], S[i + 6], bt); area = S[i + 9]; gorge = lerp(S[i + 10], S[i + 11], bt); let fi = i, pool = lerp(S[i + 12], S[i + 13], bt); const rag = ragged(gorge, hw0, area); if (rag > 0.02 && bd < hw0 * 1.6 + 6) { this.breaks(x, z, rag * Math.min(1, 0.25 + hw0 / 5)); const e = this.surf(x, z, i, bt, rag, bd / hw0); level = e.level; fi = e.i; pool = e.pool; }
         const fall = smooth(0.7, 1.6, (S[fi + 2] - S[fi + 6]) / (Math.hypot(S[fi + 4] - S[fi], S[fi + 5] - S[fi + 1]) + 1e-6)); falls = fall; const edge = 1 + 0.16 * gnoise(x / (2 + hw0 * 0.5), z / (2 + hw0 * 0.5), 225), hq = hw * edge; q = bd - hq; let open = 0; if (q < 0) pool_ = pool; if (gorge > 0.02 && q > 0) q = Math.max(0.01, q + gorge * smooth(0, 1.5, q) * (2.6 * block(2.5 * gnoise(x / 11, z / 11, 252), bk) / 2.5 * f(11) + 1.2 * block(2 * gnoise(x / 4.1, z / 4.1, 253), bk) / 2 * f(4.1)));   /* the walls of a gorge stand forward and back */
-        if (gorge > 0.02 && q > 0) {   /* neither bank is like the other, nor like itself for long: here sheer rock, there a broken slope, its edge now high and now low */
+        if (gorge > 0.02 && q > 0) {   /* neither bank is like the other, nor like itself for long: here sheer rock, there a broken slope, its edge now high and now broken down; but a gorge is cut out of the hill, and never stands above it */
           const on = Math.sign((S[i + 4] - S[i]) * (z - S[i + 1]) - (S[i + 5] - S[i + 1]) * (x - S[i])) * 0.5 + 0.5, reach = hw * 1.5 + 6 + 14 * gorge; open = gorge * smooth(-0.12, 0.3, gnoise(x / 47 + on * 37.3, z / 47 - on * 21.7, 260));
-          const ed = 1 - smooth(reach * 0.35, reach, q), up = h - level; if (up > 0.5) h = level + Math.max(0.5, up * (1 + gorge * ed * clamp(0.95 * gnoise(x / 33 + on * 11.9, z / 33, 261) + 0.45 * gnoise(x / 12, z / 12, 262) - 0.12, -0.72, 0.6)));
+          const ed = 1 - smooth(reach * 0.35, reach, q), up = h - level; if (up > 0.5) h = level + Math.max(0.5, up * (1 + gorge * ed * clamp(0.95 * gnoise(x / 33 + on * 11.9, z / 33, 261) + 0.45 * gnoise(x / 12, z / 12, 262) - 0.12, -0.72, 0)));
         }
         {
           const dep = 0.1 + 0.3 * Math.pow(hw0, 0.7) + pool * (0.6 + 0.1 * hw0), outer = Math.max(0, -side), inner = Math.max(0, side), top = Math.max(h, level + 0.26 + 0.1 * hw0);
