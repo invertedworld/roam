@@ -347,8 +347,32 @@ function springs(x0, z0, size, f) {
 /* how deep a boulder of size b lies at a point where the ground stands at h: down to where its lower side goes into the ground
    on the side the land falls to, so that none hangs over a slope or the edge of a bank */
 const DUG = {}, dug = (R, x, z, h, b) => { let low = h; for (let a = 0; a < 8; a++) low = Math.min(low, R.at(x + Math.cos(a * 0.785) * b * 0.85, z + Math.sin(a * 0.785) * b * 0.85, DUG).h); return b * 0.14 + Math.min(Math.max(0, h - low - 0.12 * b) * 0.85, 0.52 * b); };
+/* How far each form of a tree reaches from its stem, in metres at its usual size, below 1, 2, 3, 4, 5 and 6 m from the ground: two
+   forms to a species, in the order of SPECIES. They are measured from the shapes in trees.js by tests/overhang.mjs with SHAPES=1. */
+const REACH = [
+  [0.6, 0.7, 5.6, 5.7, 6.1, 6.5], [0.7, 0.7, 6.2, 6.7, 7.3, 7.3], [0.5, 0.6, 0.6, 0.7, 0.8, 3.9], [0.5, 0.5, 0.5, 0.6, 0.7, 0.8], [0.6, 0.6, 0.7, 3.6, 5.2, 6.2], [0.5, 0.6, 0.6, 5.4, 5.3, 5.5],
+  [0.2, 0.3, 0.4, 1.1, 1.1, 2.4], [0.2, 0.2, 0.2, 0.2, 1, 1.5], [0.7, 1, 1.3, 1.6, 2, 2.7], [0.9, 1.1, 1.7, 2.2, 2.5, 2.8], [0.7, 4.4, 5.3, 5.8, 6.1, 6.2], [0.7, 4.8, 5.3, 5.3, 5.4, 5.4],
+  [2.3, 3, 3, 3.2, 3.2, 3.2], [2.1, 2.9, 3, 3, 3, 3], [1.4, 1.8, 1.8, 1.8, 1.8, 1.8], [1.9, 2, 2, 2, 2, 2], [1.1, 1.5, 1.6, 1.8, 1.8, 1.8], [1.4, 1.7, 2.2, 2.2, 2.2, 2.2],
+  [0.6, 0.6, 0.6, 0.7, 0.7, 0.8], [0.6, 0.6, 0.6, 0.6, 0.6, 0.6], [0.4, 1.2, 2.4, 2.4, 2.4, 2.4], [0.5, 1.4, 1.9, 2.2, 2.2, 2.2], [1.3, 1.3, 1.3, 1.3, 1.3, 1.3], [1.3, 1.3, 1.3, 1.3, 1.3, 1.3],
+  [0.8, 2.9, 5.4, 6.3, 7.1, 7.3], [0.7, 0.7, 5.4, 6.1, 7.1, 7.2]];
+const WAY = 0.7, CLEAR = 2.3, BY = 10, WAYSIDE = {};      // half the width kept open along a path, its height, and how far from a path a tree may be and still reach it
+/* the nearest path to a point of a square, as its distance and the place on it, or nothing where there is none within reach */
+function wayside(x0, z0, size) {
+  const p = paths(x0 - BY, z0 - BY, x0 + size + BY, z0 + size + BY), C = 16, B = Math.ceil(size / C), bins = new Array(B * B), f = v => clamp(Math.floor(v / C), 0, B - 1);
+  for (let q = 0; q < p.length; q += 4) for (let j = f(Math.min(p[q + 1], p[q + 3]) - BY - z0); j <= f(Math.max(p[q + 1], p[q + 3]) + BY - z0); j++) for (let i = f(Math.min(p[q], p[q + 2]) - BY - x0); i <= f(Math.max(p[q], p[q + 2]) + BY - x0); i++) (bins[j * B + i] ||= []).push(q);
+  return (x, z) => {
+    let d = BY, px = 0, pz = 0; for (const q of bins[f(z - z0) * B + f(x - x0)] || []) { const ax = p[q], az = p[q + 1], ex = p[q + 2] - ax, ez = p[q + 3] - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez + 1e-9), 0, 1), l = Math.hypot(x - ax - ex * t, z - az - ez * t); if (l < d) { d = l; px = ax + ex * t; pz = az + ez * t; } }
+    return d < BY ? { d, x: px, z: pz } : null;
+  };
+}
+/* whether a tree leaves the way open: how far its crown reaches below the height of a walker's head on the path, which lies up above
+   its foot or below it. tint settles which form it has and how tall it is drawn, as in trees.js */
+function leavesWay(s, sc, tint, d, up) {
+  const y = (up + CLEAR) / (sc * (0.86 + 0.28 * ((tint * 31.71) % 1))); if (y <= 0) return true;
+  const r = REACH[s * 2 + (tint >= 0.5 ? 1 : 0)], i = clamp(y - 1, 0, 5), a = Math.floor(i); return d > WAY + sc * lerp(r[a], r[Math.min(5, a + 1)], Math.min(1, 1.6 * (i - a)));   /* the lowest boughs may begin anywhere between two of the heights */
+}
 export function trees(x0, z0) {
-  const out = [], R = new Region(x0, z0, TREE_TILE, 1), st = 4.9, n0 = Math.ceil(x0 / st), m0 = Math.ceil(z0 / st);
+  const out = [], R = new Region(x0, z0, TREE_TILE, 1), way = wayside(x0, z0, TREE_TILE), st = 4.9, n0 = Math.ceil(x0 / st), m0 = Math.ceil(z0 / st);
   for (let j = m0; j * st < z0 + TREE_TILE; j++) for (let i = n0; i * st < x0 + TREE_TILE; i++) {
     const x = (i + (hash(i, j, 300) - 0.5) * 0.92) * st, z = (j + (hash(i, j, 301) - 0.5) * 0.92) * st, r = hash(i, j, 302), k = hash(i, j, 303); if (x < x0 || z < z0 || x >= x0 + TREE_TILE || z >= z0 + TREE_TILE) continue;
     const o = R.at(x, z, O);
@@ -360,7 +384,7 @@ export function trees(x0, z0) {
     if (o.glen > 0.25 && o.q > 1 && o.path < 0.06 && o.fall < 0.1) {
       const leafy = smooth(-0.12, 0.2, gnoise(x / 260, z / 260, 319)) * smooth(0.25, 0.6, o.glen), ledge = o.crag > 0.35;
       if (leafy > 0 && r < leafy * (ledge ? 0.13 : 0.4)) {
-        const hi_ = smooth(90, 200, o.rel), s = choose(k, [[SP.birch, 2.6 + 2 * hi_], [SP.rowan, 1.8 + 2 * hi_], [SP.ash, 1.6 * (1 - hi_)], [SP.holly, 0.9], [SP.oak, ledge ? 0 : 1.6 * (1 - hi_)], [SP.hazel, 1.1 * (1 - hi_)], [SP.pine, 0.5 * hi_]]), sc = (ledge ? 0.28 + 0.26 * hash(i, j, 306) : 0.5 + 0.5 * hash(i, j, 306)) * (1 - 0.35 * hi_);
+        const hi_ = smooth(90, 200, o.rel), s = choose(k, [[SP.birch, 2.6 + 2 * hi_], [SP.rowan, 1.8 + 2 * hi_], [SP.ash, 1.6 * (1 - hi_)], [SP.holly, 0.9], [SP.oak, ledge ? 0 : 1.6 * (1 - hi_)], [SP.hazel, 1.1 * (1 - hi_)], [SP.pine, 0.5 * hi_]]), sc = (ledge ? 0.28 + 0.26 * hash(i, j, 306) : 0.5 + 0.5 * hash(i, j, 306)) * (1 - 0.35 * hi_), w = way(x, z); if (w && !leavesWay(s, sc, hash(i, j, 311), w.d, R.at(w.x, w.z, WAYSIDE).h - o.h)) continue;
         out.push(x - x0, o.h - (ledge ? 0.25 : 0.12), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312)); continue;
       }
     }
@@ -388,6 +412,17 @@ export function trees(x0, z0) {
     // trees and bushes grow smaller and fewer towards the high ground, and stop below the tops
     if (s === SP.weeping) { if (hash(i, j, 315) > 0.4) continue; sc = 0.85 + 0.4 * hash(i, j, 306); }   /* weeping willows by rivers and lakes, each standing on its own */
     if (s >= 0 && s !== BOULDER) { const up = smooth(112, 165, o.rel + 22 * gnoise(x / 140, z / 140, 313)); if (hash(i, j, 314) < up) continue; sc *= 1 - 0.4 * up; }
+    /* Beside a path nothing hangs in the way of a walker. Where a tree of the wood would, one with a clear stem stands in its place,
+       so that the wood still closes overhead; a bush, or a tree in the open, is left out. */
+    if (s >= 0 && s !== BOULDER) {
+      const w = way(x, z), tint = hash(i, j, 311); if (w) {
+        const rise = R.at(w.x, w.z, WAYSIDE).h - o.h, fits = (q, c) => leavesWay(q, c, tint, w.d, rise);
+        if (!fits(s, sc)) {
+          if (!(r < o.wood * 0.62)) continue; const big = Math.max(sc, 0.95 + 0.27 * hash(i, j, 306)) * (1 - 0.25 * high), tall = [[SP.ash, 1.6 * (1 - high) + Math.max(0, com)], [SP.beech, com > 0.15 && o.wet < 0.55 ? 6 * (1 - high) : 0], [SP.oak, 2 * (1 - high)], [SP.birch, 1 + 3 * high]].filter(e => e[1] > 0 && fits(e[0], big)); if (!tall.length) continue;
+          s = choose(hash(i, j, 318), tall); sc = big;
+        }
+      }
+    }
     /* a tree on high or open ground, out of the shelter of a wood, leans and grows away from the prevailing south-westerly */
     const ex = s >= 0 && s !== BOULDER ? clamp(smooth(30, 200, o.rel) * (0.65 + 0.35 * o.moor) + 0.3 * o.moor * smooth(15, 90, o.rel), 0, 1) * (1 - smooth(0.3, 0.85, o.wood)) : 0;
     if (s >= 0) out.push(x - x0, o.h - (s === BOULDER ? dug(R, x, z, o.h, sc) : 0.08), z - z0, s, sc, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312) + Math.round(ex * 15));

@@ -67,7 +67,7 @@ Two British species are modelled: mallard and tufted duck, each with its drake, 
 
 ## Tests
 
-The scripts in `tests/` run the page in headless Chrome. `shot.mjs` takes pictures, `play.mjs` walks through the world, `photo.mjs` exercises the camera, gallery and sharing, `keys.mjs` the keyboard, and `flicker.mjs` compares consecutive frames.
+The scripts in `tests/` run the page in headless Chrome. `shot.mjs` takes pictures, `play.mjs` walks through the world, `photo.mjs` exercises the camera, gallery and sharing, `keys.mjs` the keyboard, `flicker.mjs` compares consecutive frames, and `overhang.mjs` measures how far trees hang over the woodland paths.
 
 ## Credits
 
