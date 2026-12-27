@@ -25,7 +25,7 @@ function lakeAt(x, z) {
 export const lakeNear = (x, z) => lakeAt(x, z);
 function sill(x, z) { const n = lakeAt(x, z); return n < 0.02 || LK.level < -1e8 ? -1e9 : LK.level - (n > 0.74 ? (n - 0.74) * 26 : n < 0.4 ? (0.4 - n) * 34 : 0); }
 /* the island at a point of a lake: up, how high its ground stands over the water, or goes down beneath it; on, how far the point
-   is within its shore, 0 to 1; kind, its nature: of the small ones some are bare rock, of the large ones some are open, and the others are wooded. Its outline is broken into bays and points */
+   is within its shore, 0 to 1; kind, its nature: of the small ones some are rock with a few trees, of the large ones some have clearings, and the others are wooded. Its outline is broken into bays and points */
 const IS = { up: -1e9, on: 0, kind: 0, r: 0 };
 function isleAt(x, z) {
   IS.up = -1e9; IS.on = 0; const L = tiles.get(tileKey(Math.floor(x / TILE), Math.floor(z / TILE)))?.isles; if (!L) return false;
@@ -192,8 +192,8 @@ export class Region {
     if (lk > 0.02) { const s = sill(x, z) + 0.34 + 0.22 * gnoise(x / 7, z / 7, 244), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4; }
     // an island: it rises out of the lake's bed, and is drier than the shores; the small bare ones are rock, with turf on the top
     let isle = 0; if (lk > 0.9 && isleAt(x, z)) {
-      const bare_ = IS.r < 11 || (IS.r < 20 && IS.kind < 0.4) ? 1 : 0, s = lv + IS.up + bare_ * 0.3 * smooth(-1, 0.5, IS.up) * gnoise(x / 2.6, z / 2.6, 433), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4;
-      if (IS.up > -0.6) { isle = smooth(0, 0.5, IS.on); wet = lerp(wet, 0.38, isle); wood = lerp(wood, bare_ ? 0.12 : IS.kind < 0.22 ? 0.4 * smooth(0, 0.3, gnoise(x / 24, z / 24, 434)) : 0.92 * smooth(-0.45, 0, gnoise(x / 24, z / 24, 434) + 0.5 * IS.kind), isle); if (bare_) rock = Math.max(rock, smooth(-0.1, 0.3, 0.8 * gnoise(x / 4.5, z / 4.5, 435) + 0.45 - 0.75 * IS.on) * smooth(-0.6, 0.3, IS.up)); }
+      const bare_ = IS.r < 9.5 || (IS.r < 17 && IS.kind < 0.4) ? 1 : 0, s = lv + IS.up + bare_ * 0.3 * smooth(-1, 0.5, IS.up) * gnoise(x / 2.6, z / 2.6, 433), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4;
+      if (IS.up > -0.6) { isle = smooth(0, 0.5, IS.on); wet = lerp(wet, 0.38, isle); wood = lerp(wood, bare_ ? 0.6 : IS.kind < 0.22 ? 0.85 * smooth(-0.25, 0.1, gnoise(x / 24, z / 24, 434)) : 1, isle); if (bare_) rock = Math.max(rock, smooth(-0.1, 0.3, 0.8 * gnoise(x / 4.5, z / 4.5, 435) + 0.45 - 0.75 * IS.on) * smooth(-0.6, 0.3, IS.up)); }
     }
     // streams, gullies and the large rivers
     let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0, by = -1; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
@@ -253,7 +253,7 @@ export class Region {
       if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
     }
     o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
-    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.pool = pool_; o.fx = flowX; o.fz = flowZ; o.by = by; return o;
+    o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.isle = isle; o.pool = pool_; o.fx = flowX; o.fz = flowZ; o.by = by; return o;
   }
 }
 
@@ -406,6 +406,7 @@ export function trees(x0, z0) {
       }
     }
     if (o.q < 0.6 || o.path > 0.06 || o.fall > 0.1 || o.crag > 0.3) continue;
+    const thick = 0.62 + 0.28 * o.isle;   /* no sheep reach an island, and its trees stand closer */
     const bank = o.sw > 0.5 ? 1 - smooth(2, 7 + o.sw, o.q) : 0, weep = smooth(1.8, 4, o.sw) * (1 - smooth(1.5, 7, o.q)) * (1 - smooth(40, 90, o.rel)) * (1 - o.moor), com = gnoise(x / 230, z / 230, 304), high = smooth(60, 130, o.rel); let s = -1, sc = 1;
     /* Scots pines on the moor, in clumps on the slopes below the ridges, and only now and then one alone; the exposed tops are bare */
     const clump = o.moor > 0.25 && o.rock < 0.1 && o.slope < 0.45 && o.wet < 0.7 ? smooth(0.55, 0.75, gnoise(x / 130, z / 130, 316) + 0.3 * gnoise(x / 22, z / 22, 318)) : -1, ph = hash(i, j, 317);
@@ -413,14 +414,14 @@ export function trees(x0, z0) {
     else if (o.rock > 0.15 || (o.slope > 0.2 && o.rel > 70 && r < 0.012) || (o.moor > 0.4 && r < 0.004 + 0.03 * smooth(0.35, 0.6, gnoise(x / 80, z / 80, 305)))) {
       if (o.rock > 0.15 ? r < 0.05 && o.slope < 0.62 && !sheer() : 1) { s = BOULDER; sc = 0.35 + 1.5 * k * k * k + (o.rock > 0.15 ? 0.3 : 0); }
     } else if (o.bare > 0.5 || o.gravel > 0.2) continue;
-    else if (r < o.wood * 0.62) {
+    else if (r < o.wood * thick) {
       const dry = 1 - smooth(0.4, 0.7, o.wet), edge = 1 - smooth(0.5, 1, o.wood);
       s = choose(k, [[SP.oak, 3.2 * (1 - high) * (1 - edge * 0.5)], [SP.ash, 1.6 * (1 - high) + com], [SP.beech, dry * (com > 0.15 ? 9 * (com - 0.15) * 4 : 0) * (1 - high)], [SP.birch, 0.7 + 3 * high + (com < -0.3 ? 2 : 0)],
         [SP.pine, com < -0.25 ? 5 * high + 0.7 : 0.15], [SP.hazel, 1.9 * (1 - high)], [SP.holly, 0.9], [SP.hawthorn, 0.35 + 3 * edge], [SP.rowan, 0.2 + 1.2 * high], [SP.weeping, 1.5 * weep], [SP.alder, 5 * smooth(0.55, 0.8, o.wet) * (1 - high)], [SP.willow, 2 * bank]]);
       sc = 0.72 + 0.5 * hash(i, j, 306);
-    } else if (r < o.wood * 0.62 + bank * 0.2 * (1 - 0.8 * o.moor)) { s = choose(k, [[SP.weeping, 3 * weep], [SP.alder, 3], [SP.willow, 2.2 * (1 - high)], [SP.hawthorn, 0.8], [SP.ash, 0.5], [SP.rowan, 2 * high]]); sc = 0.6 + 0.55 * hash(i, j, 306); }
+    } else if (r < o.wood * thick + bank * 0.2 * (1 - 0.8 * o.moor)) { s = choose(k, [[SP.weeping, 3 * weep], [SP.alder, 3], [SP.willow, 2.2 * (1 - high)], [SP.hawthorn, 0.8], [SP.ash, 0.5], [SP.rowan, 2 * high]]); sc = 0.6 + 0.55 * hash(i, j, 306); }
     else {
-      const u = 1 - (r - o.wood * 0.62), scrub = smooth(0.1, 0.45, gnoise(x / 120, z / 120, 307) + 0.3 * gnoise(x / 28, z / 28, 308)) * (1 - o.flood), gz = o.rough * smooth(0.12, 0.4, gnoise(x / 70, z / 70, 309)) * (1 - smooth(0.3, 0.6, o.wet));
+      const u = 1 - (r - o.wood * thick), scrub = smooth(0.1, 0.45, gnoise(x / 120, z / 120, 307) + 0.3 * gnoise(x / 28, z / 28, 308)) * (1 - o.flood), gz = o.rough * smooth(0.12, 0.4, gnoise(x / 70, z / 70, 309)) * (1 - smooth(0.3, 0.6, o.wet));
       if (u > 1 - 0.0016 * (1 - o.moor)) { s = choose(k, [[SP.oak, 3], [SP.ash, 1.4], [SP.hawthorn, 2 + 2 * o.rough], [SP.beech, 0.6]]); sc = 0.95 + 0.35 * hash(i, j, 306); }
       else if (u > 1 - 0.0016 - 0.055 * scrub * (1 - o.moor)) { s = choose(k, [[SP.hawthorn, 4], [SP.hazel, 0.8 * (1 - high)], [SP.birch, 0.7], [SP.rowan, high]]); sc = 0.5 + 0.6 * hash(i, j, 306); }
       else if (u > 1 - 0.06 - 0.26 * gz) { s = SP.gorse; sc = 0.55 + 0.75 * hash(i, j, 306); }
@@ -435,7 +436,7 @@ export function trees(x0, z0) {
       const w = way(x, z), tint = hash(i, j, 311); if (w) {
         const rise = R.at(w.x, w.z, WAYSIDE).h - o.h, fits = (q, c) => leavesWay(q, c, tint, w.d, rise);
         if (!fits(s, sc)) {
-          if (!(r < o.wood * 0.62)) continue; const big = Math.max(sc, 0.95 + 0.27 * hash(i, j, 306)) * (1 - 0.25 * high), tall = [[SP.ash, 1.6 * (1 - high) + Math.max(0, com)], [SP.beech, com > 0.15 && o.wet < 0.55 ? 6 * (1 - high) : 0], [SP.oak, 2 * (1 - high)], [SP.birch, 1 + 3 * high]].filter(e => e[1] > 0 && fits(e[0], big)); if (!tall.length) continue;
+          if (!(r < o.wood * thick)) continue; const big = Math.max(sc, 0.95 + 0.27 * hash(i, j, 306)) * (1 - 0.25 * high), tall = [[SP.ash, 1.6 * (1 - high) + Math.max(0, com)], [SP.beech, com > 0.15 && o.wet < 0.55 ? 6 * (1 - high) : 0], [SP.oak, 2 * (1 - high)], [SP.birch, 1 + 3 * high]].filter(e => e[1] > 0 && fits(e[0], big)); if (!tall.length) continue;
           s = choose(hash(i, j, 318), tall); sc = big;
         }
       }

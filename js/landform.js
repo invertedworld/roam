@@ -248,7 +248,7 @@ function islands(E, K, x0, z0, segs) {
       const r = Math.min(room / (1.3 * long), 7 + 48 * h(426) ** 1.6); if (r < 6) continue; const reach = r * long * 1.3;
       if (mine.some(m => Math.hypot(m[0] - x, m[1] - z) < m[2] + reach + 16)) continue;
       let clear = true; for (let q = 0; q < segs.length && clear; q += SEG) if (Math.abs(segs[q] - x) < 200 && Math.abs(segs[q + 1] - z) < 200) for (const e of [0, 4]) if (Math.hypot(segs[q + e] - x, segs[q + e + 1] - z) < reach + 14 + segs[q + 3]) clear = false; if (!clear) continue;
-      const t = h(427) * Math.PI; mine.push([x, z, reach]); out.push(x, z, r, long, Math.cos(t), Math.sin(t), 0.9 + r * (0.07 + 0.09 * h(428)), h(429));
+      const t = h(427) * Math.PI; mine.push([x, z, reach]); const R = 0.85 * r;   /* somewhat smaller than the room it is given */ out.push(x, z, R, long, Math.cos(t), Math.sin(t), 0.9 + R * (0.07 + 0.09 * h(428)), h(429));
     }
   }
   return out.length ? new Float64Array(out) : null;
