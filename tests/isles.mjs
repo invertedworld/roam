@@ -1,0 +1,13 @@
+/* Lists the islands of the lakes and checks them: that each stands out of the water, that water deep enough to swim in lies all
+   round it, and that the land away from the lakes is as it would be without them: node tests/isles.mjs [seed] [tiles along a side] */
+import { setSeed, seedNumber } from '../js/util.js'; import * as lf from '../js/landform.js'; import * as L from '../js/landscape.js';
+const [seed = 'ALBION', K = 3] = process.argv.slice(2).map((v, i) => i ? +v : v), T = lf.TILE, o = {}; setSeed(seedNumber(seed)); const all = [], ts = []; let ms = 0, lakes = 0, bad = 0, land = 0;
+for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) { const t0 = performance.now(), t = lf.makeTile(i, j); ms += performance.now() - t0; L.addTile(t); ts.push(t); if (t.lakes) lakes += new Set([...t.lakes].filter(v => v > -1e8)).size; }
+for (const t of ts) for (let q = 0; t.isles && q < t.isles.length; q += lf.ISLE) {
+  const [x, z, r, long, c, s, up, kind] = t.isles.slice(q, q + lf.ISLE), R = new L.Region(x - 130, z - 130, 260, 1); let top = -1e9, n = 0, lv = 0, shut = 0, wood = 0; for (let d = r * long * 1.4; d > 0 && !lv; d--) { R.at(x + d, z, o); if (o.area === 1e9) lv = o.level; }
+  for (let b = -120; b <= 120; b += 3) for (let a = -120; a <= 120; a += 3) { const u = (a * c + b * s) / long, v = b * c - a * s; if (Math.hypot(u, v) > r * 1.35) continue; R.at(x + a, z + b, o); if (!isFinite(o.h)) bad++; if (o.h > lv) { n++; wood += o.wood; } top = Math.max(top, o.h - lv); }
+  for (let a = 0; a < 48; a++) { const e = a / 48 * 6.2832; let deep = 0; for (let d = r * 0.5; d < r * long * 1.35 + 22; d += 1) { const u = Math.cos(e) * d, v = Math.sin(e) * d; R.at(x + u, z + v, o); if (o.area === 1e9) deep = Math.max(deep, o.level - o.h); } if (deep < 0.4) shut++; }
+  if (shut || top < 0.4) bad++; land += n * 9; all.push({ x: Math.round(x), z: Math.round(z), r: +r.toFixed(0), long: +long.toFixed(1), level: Math.round(lv), top: +top.toFixed(1), area: n * 9, wood: +(wood / Math.max(1, n)).toFixed(2), 'rays without water': shut });
+}
+let off = 0, k = 0; for (const t of ts) { const keep = t.isles; for (let q = 0; q < 2500; q++) { const x = (t.tx + (q * 0.6180339) % 1) * T, z = (t.tz + (q * 0.7548777) % 1) * T; if (L.lakeNear(x, z) > 0.9) continue; const R = new L.Region(x - 1, z - 1, 2, 1), a = R.at(x, z, o).h; t.isles = null; if (R.at(x, z, o).h !== a) off++; t.isles = keep; k++; } }
+all.sort((a, b) => b.area - a.area); console.log(seed, 'lakes', lakes, 'islands', all.length, 'of', land, 'm²; faults', bad, '; points of other ground changed', off, 'of', k, '; tiles made in', Math.round(ms / ts.length), 'ms each'); console.table(all.slice(0, +process.env.SHOW || 12)); if (bad || off) process.exitCode = 1;

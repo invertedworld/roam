@@ -228,6 +228,32 @@ function makeLakes(s, tx, tz) {
   }
 }
 
+/* The islands of a tile's lakes. Each stands well out in open water, clear of the shore and of the beds of the streams that come in,
+   so that there is always a channel round it. The larger the lake the more it may have; about one lake in six has none. E is
+   how near each point of the kept grid is to a lake, K its level, and (x0, z0) the grid's first point. */
+export const ISLE = 8;                                    // a piece of the list: x, z, radius, how much longer it is than broad, the way it lies (as a cosine and a sine), height, nature (0 to 1)
+function islands(E, K, x0, z0, segs) {
+  const out = [], n = GN * GN, far = new Float32Array(n).fill(1e9), seen = new Uint8Array(n);
+  // how far each point of the water lies from the shore, in cells, by two sweeps
+  for (let c = 0; c < n; c++) { const i = c % GN; if (E[c] < 0.97 || i < 1 || i > GN - 2 || c < GN || c >= n - GN) far[c] = 0; }
+  const step = (c, a, b, d, e) => { if (far[c]) far[c] = Math.min(far[c], far[c + a] + 1, far[c + b] + 1, far[c + d] + 1.414, far[c + e] + 1.414); };
+  for (let c = GN + 1; c < n - GN - 1; c++) step(c, -1, -GN, -GN - 1, 1 - GN); for (let c = n - GN - 2; c > GN; c--) step(c, 1, GN, GN + 1, GN - 1);
+  for (let c = 0; c < n; c++) {
+    if (seen[c] || !far[c]) continue; const L = [c]; seen[c] = 1; for (let q = 0; q < L.length; q++) for (const d of [1, -1, GN, -GN]) { const b = L[q] + d; if (!seen[b] && far[b]) { seen[b] = 1; L.push(b); } }
+    const at = a => [x0 + (a % GN) * CELL, z0 + ((a / GN) | 0) * CELL], [lx, lz] = at(c).map(Math.round); if (hash(lx, lz, 420) < 0.16) continue;
+    const want = 1 + Math.floor(Math.min(6, L.length / 260) * (0.4 + 0.8 * hash(lx, lz, 421))), mine = [];
+    const pick = L.map(a => { const [x, z] = at(a); return [a, hash(Math.round(x), Math.round(z), 422) * Math.min(far[a], 9)]; }).filter(e => far[e[0]] > 2).sort((a, b) => b[1] - a[1]);
+    for (const [a] of pick) {
+      if (mine.length >= want) break; const [gx, gz] = at(a), h = k => hash(Math.round(gx), Math.round(gz), k), x = gx + (h(423) - 0.5) * CELL, z = gz + (h(424) - 0.5) * CELL, long = 1 + 0.9 * h(425) ** 2, room = (far[a] - 0.7) * CELL - 20;
+      const r = Math.min(room / (1.3 * long), 7 + 48 * h(426) ** 1.6); if (r < 6) continue; const reach = r * long * 1.3;
+      if (mine.some(m => Math.hypot(m[0] - x, m[1] - z) < m[2] + reach + 16)) continue;
+      let clear = true; for (let q = 0; q < segs.length && clear; q += SEG) if (Math.abs(segs[q] - x) < 200 && Math.abs(segs[q + 1] - z) < 200) for (const e of [0, 4]) if (Math.hypot(segs[q + e] - x, segs[q + e + 1] - z) < reach + 14 + segs[q + 3]) clear = false; if (!clear) continue;
+      const t = h(427) * Math.PI; mine.push([x, z, reach]); out.push(x, z, r, long, Math.cos(t), Math.sin(t), 0.9 + r * (0.07 + 0.09 * h(428)), h(429));
+    }
+  }
+  return out.length ? new Float64Array(out) : null;
+}
+
 // uniform cubic B-spline over a square grid, with its slope
 export function spline(g, N, u, v, out) {
   const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
@@ -423,7 +449,7 @@ function finish(s, tx, tz) {
     C[g] = Math.round(255 * off[g] * ((crag[c] * (1 - p) + crag[c + 1] * p) * (1 - q) + (crag[c + N] * (1 - p) + crag[c + N + 1] * p) * q));
     if (K) { let best = 5; for (let m = -5; m <= 5; m++) for (let l = -5; l <= 5; l++) { const e = c + l + m * N; if (lake[e] < 0) continue; const d = Math.max(0, Math.hypot(l - p, m - q) - 0.6); if (d < best) { best = d; K[g] = LV(e); } } E[g] = 1 - best / 5; C[g] *= 1 - smooth(0, 0.3, E[g]); }
   }
-  return { tx, tz, lakes: K, shore: E, h: G, wet: W, crag: C, segs: new Float64Array(segs), springs: new Float64Array(springs), paths: new Float64Array(way) };
+  return { tx, tz, lakes: K, shore: E, isles: K && islands(E, K, TAB.x, TAB.z, segs), h: G, wet: W, crag: C, segs: new Float64Array(segs), springs: new Float64Array(springs), paths: new Float64Array(way) };
 }
 
 /* ---------- paths ----------

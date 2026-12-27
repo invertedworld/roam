@@ -3,7 +3,7 @@
    grows where. Runs in the workers. */
 import { streamSurface } from './surface.js';
 import { clamp, lerp, smooth, hash, hashi, gnoise, fbm, rng } from './util.js';
-import { TILE, CELL, MARGIN, GN, SEG, PSEG, STREAM_A, baseLevel, mountain, spline } from './landform.js';
+import { TILE, CELL, MARGIN, GN, SEG, PSEG, STREAM_A, ISLE, baseLevel, mountain, spline } from './landform.js';
 
 const tiles = new Map();
 export const tileKey = (i, j) => i + ',' + j;
@@ -24,6 +24,18 @@ function lakeAt(x, z) {
 // and sloping away on both sides. The stream that leaves the lake keeps to it too, and so goes out at the lake's own level
 export const lakeNear = (x, z) => lakeAt(x, z);
 function sill(x, z) { const n = lakeAt(x, z); return n < 0.02 || LK.level < -1e8 ? -1e9 : LK.level - (n > 0.74 ? (n - 0.74) * 26 : n < 0.4 ? (0.4 - n) * 34 : 0); }
+/* the island at a point of a lake: up, how high its ground stands over the water, or goes down beneath it; on, how far the point
+   is within its shore, 0 to 1; kind, its nature: of the small ones some are bare rock, of the large ones some are open, and the others are wooded. Its outline is broken into bays and points */
+const IS = { up: -1e9, on: 0, kind: 0, r: 0 };
+function isleAt(x, z) {
+  IS.up = -1e9; IS.on = 0; const L = tiles.get(tileKey(Math.floor(x / TILE), Math.floor(z / TILE)))?.isles; if (!L) return false;
+  for (let q = 0; q < L.length; q += ISLE) {
+    const dx = x - L[q], dz = z - L[q + 1], r = L[q + 2], out = r * L[q + 3] * 1.3 + 40; if (Math.abs(dx) > out || Math.abs(dz) > out) continue;
+    const u = (dx * L[q + 4] + dz * L[q + 5]) / L[q + 3], v = dz * L[q + 4] - dx * L[q + 5], w = 0.24 * gnoise(x / (r * 0.8), z / (r * 0.8), 430) + 0.09 * gnoise(x / (r * 0.27 + 1.5), z / (r * 0.27 + 1.5), 431), t = 1 - Math.hypot(u, v) / (r * (1 + w));
+    const up = t > 0 ? L[q + 6] * (1 - (1 - t) ** 2) * (1 + 0.35 * gnoise(x / (r * 0.5 + 2), z / (r * 0.5 + 2), 432)) : t * r * 0.36; if (up > IS.up) { IS.up = up; IS.on = clamp(t * 3, 0, 1); IS.kind = L[q + 7]; IS.r = r; }
+  }
+  return IS.up > -40;
+}
 function valley(x, z) {
   const i = Math.floor(x / TILE), j = Math.floor(z / TILE), fx = x - i * TILE, fz = z - j * TILE; let sw = 0; V.h = V.gx = V.gz = V.wet = V.crag = 0;
   const wx = t => t === 0 ? Math.min(smooth(-BL, BL, fx), smooth(-BL, BL, TILE - fx)) : t < 0 ? 1 - smooth(-BL, BL, fx) : 1 - smooth(-BL, BL, TILE - fx);
@@ -125,7 +137,7 @@ export class Region {
     const rough = smooth(26, 84, rel + 60 * gnoise(x / 260, z / 260, 206) + slope * 60) * (1 - moor);
     const flood = 1 - smooth(1.5, 7, rel);
     let w = 1.25 * n5 + 0.42 * n1 + 0.26 * reg + 0.42 * smooth(0.14, 0.42, slope) + 0.12 * wet - 0.45 * flood - 0.95 * smooth(128, 190, rel + 24 * n1) - 0.07;
-    w -= 0.6 * smooth(0.45, 0.8, gnoise(x / 60, z / 60, 207)); const wood = smooth(0, 0.16, w);
+    w -= 0.6 * smooth(0.45, 0.8, gnoise(x / 60, z / 60, 207)); let wood = smooth(0, 0.16, w);
     const bk = 1 - smooth(0.5, 1.8, c); let h = H, rock = 0, bare = 0, gravel = 0, wall = 0, foot = 0, gorge = 0, glen = 0;
     // folds and bumps too small for the valleys' grid; each fades out where the spacing of the points cannot carry it
     const f = l => 1 - smooth(l * 0.22, l * 0.5, c), dry = (1 - 0.85 * flood) * calm;
@@ -178,6 +190,11 @@ export class Region {
       h -= 0.95 * g * f(9); bare = Math.max(bare, g); wet = Math.min(1, wet + 0.5 * g);
     }
     if (lk > 0.02) { const s = sill(x, z) + 0.34 + 0.22 * gnoise(x / 7, z / 7, 244), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4; }
+    // an island: it rises out of the lake's bed, and is drier than the shores; the small bare ones are rock, with turf on the top
+    let isle = 0; if (lk > 0.9 && isleAt(x, z)) {
+      const bare_ = IS.r < 11 || (IS.r < 20 && IS.kind < 0.4) ? 1 : 0, s = lv + IS.up + bare_ * 0.3 * smooth(-1, 0.5, IS.up) * gnoise(x / 2.6, z / 2.6, 433), d = s - h; if (d > -0.6) h = d > 0.6 ? s : h + (d + 0.6) ** 2 / 2.4;
+      if (IS.up > -0.6) { isle = smooth(0, 0.5, IS.on); wet = lerp(wet, 0.38, isle); wood = lerp(wood, bare_ ? 0.12 : IS.kind < 0.22 ? 0.4 * smooth(0, 0.3, gnoise(x / 24, z / 24, 434)) : 0.92 * smooth(-0.45, 0, gnoise(x / 24, z / 24, 434) + 0.5 * IS.kind), isle); if (bare_) rock = Math.max(rock, smooth(-0.1, 0.3, 0.8 * gnoise(x / 4.5, z / 4.5, 435) + 0.45 - 0.75 * IS.on) * smooth(-0.6, 0.3, IS.up)); }
+    }
     // streams, gullies and the large rivers
     let falls = 0, pool_ = 0, flowX = 0, flowZ = 0; let q = 99, sw = 0, level = -1e9, area = 0, path = 0, by = -1; const { bin, B, bins, S, P } = this, b = bins[clamp(Math.floor((z - this.z0) / bin) + 1, 0, B - 1) * B + clamp(Math.floor((x - this.x0) / bin) + 1, 0, B - 1)];
     if (b) {
