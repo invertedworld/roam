@@ -18,7 +18,7 @@ import { Insects } from './insects.js';
 import { Sound } from './sound.js';
 import { createPhoto } from '../photo/camera.js';
 import { createShare, decodeScene } from './share.js';
-import * as travel from './travel.js';
+import * as travel from './travel.js'; import * as loading from './loading.js';
 import { createAttract } from './attract.js';
 import { gpu } from './gpu.js';
 import { Trails } from './trails.js';
@@ -32,7 +32,7 @@ const randomSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b
 const seed = (shared?.seed || q.get('seed') || (q.has('test') ? 'ALBION' : null) || randomSeed()).toUpperCase().slice(0, 40); try { for (const k of Object.keys(localStorage)) if (k.startsWith('albion.state.') && k !== 'albion.state.' + seed) localStorage.removeItem(k); } catch {} const touch = matchMedia('(pointer:coarse)').matches; setSeed(seedNumber(seed));
 // the graphics processor sets where the resolution, the ground's detail and the shadows begin; a choice made in the menu is kept over them
 const G = gpu(q.get('gpu')), START = { full: [touch ? 0.9 : 1, touch ? 0.8 : 1, 2048], low: [touch ? 0.75 : 0.8, 0.7, 1024], none: [0.55, 0.6, 1024] }[G.tier];
-if (!G.webgl2) { $('loadText').textContent = 'Roam needs a browser with WebGL 2, which this browser does not provide.'; $('bar').parentNode.remove(); throw new Error('no WebGL 2'); }
+if (!G.webgl2) { loading.fail('Roam needs a browser with WebGL 2, which this browser does not provide.'); throw new Error('no WebGL 2'); }
 const opt = { scale: store.get('scale', START[0]), detail: store.get('detail', START[1]), fov: store.get('fov', 65), vol: store.get('vol', 0.8), day: store.get('day', 24), shadow: store.get('shadow', START[2]), grass: store.get('grass', { full: 1, low: 0.7, none: 0.4 }[G.tier]), reach: store.get('reach', G.tier === 'none' ? 1600 : 2600), water: store.get('water', G.tier === 'none' ? 0 : 1), aa: store.get('aa', G.tier === 'none' ? 0 : 4), ao: store.get('ao', true), glow: store.get('glow', true), mist: store.get('mist', true) }; if (q.has('scale')) opt.scale = +q.get('scale');
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: q.has('test') }); renderer.autoClear = false; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.info.autoReset = false;
@@ -436,9 +436,8 @@ function frame(now) {
 }
 async function begin() {
   setSeason(store.get('season', 'summer'), true);
-  // the bar follows the work: the tiles of land that are made, then the pieces of ground, water and wood cut from them
-  let land = 0, shownBar = 0, cutting = false; const b0 = performance.now(), bar = v => { shownBar = Math.max(shownBar, v); $('bar').style.width = shownBar * 100 + '%'; $('loadText').textContent = `Building the world: ${Math.round(shownBar * 100)}%`; travel.progress(shownBar); };
-  const barT = setInterval(() => { const v = 0.18 * (1 - Math.exp((b0 - performance.now()) / 1100)) + 0.5 * Math.min(1, pool.made / Math.max(1, land)) + (cutting ? 0.28 * pool.ran / (pool.ran + pool.jobs.length + 1) : 0); bar(shownBar + (v - shownBar) * 0.3); }, 70);
+  // the loading screen is told of the work done: the scripts read, the tiles of land made, then the pieces of ground, water and wood cut from them
+  let land = 0, cutting = false; const barT = setInterval(() => loading.progress(0.16 + 0.32 * Math.min(1, pool.made / Math.max(1, land)) + (cutting ? 0.42 * pool.ran / (pool.ran + pool.jobs.length + 1) : 0)), 70);
   // the land the first view needs, nearest first, is begun at once
   { const g = shared || (q.has('test') || q.has('at') ? null : store.get('state.' + seed, null)), at = q.has('at') ? q.get('at').split(',').map(Number) : g ? [g.x, g.z] : [2048, 2048]; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const a = Math.floor(at[0] / 4096) + i, b = Math.floor(at[1] / 4096) + j, d = Math.hypot(Math.max(a * 4096 - at[0], 0, at[0] - a * 4096 - 4096), Math.max(b * 4096 - at[1], 0, at[1] - b * 4096 - 4096)); if (d < 8000) land++, pool.run({ t: 'none' }, [a * 4096 + 1, b * 4096 + 1, a * 4096 + 4000, b * 4096 + 4000], d / 4096); } }
   sky.u.uPuff.value = await cloudNoise(); if (travel.going()) $('load').style.display = 'none'; const s = await (pool.run({ t: 'start', tx: 0, tz: 0 }, [10, 10, 4000, 4000], 0)); me.start = s; const old = shared || (q.has('test') || q.has('at') ? null : store.get('state.' + seed, null)); Object.assign(me, { x: s.x, z: s.z, yaw: s.yaw }); if (old) { me.x = old.x; me.z = old.z; me.yaw = old.yaw; me.fly = old.fly; me.pitch = old.pitch || 0; hour = old.hour; if (old.season) setSeason(old.season, true); weather.load(old.weather); $('wx').value = weather.manual || ''; } if (q.has('at')) { const a = q.get('at').split(',').map(Number); me.x = a[0]; me.z = a[1]; me.yaw = a[2] || 0; me.pitch = a[3] || 0; if (a[4]) { me.fly = true; me.y = a[4]; } }
@@ -453,7 +452,7 @@ async function begin() {
     me.x = s.x = at[0]; me.z = s.z = at[1]; h = ground.heightAt(me.x, me.z) ?? h;
   }
   me.y = me.fly ? (old ? old.y : h + me.y) : h; plants.update(me.x, me.y + 1.6, me.z, 1, new THREE.Vector3(0, 0, -1)); // the first sky is drawn from the eye's own place, with the clouds' drift counted from the origin now in use, or it would be drawn again from there strip by strip and the clouds would jump
-  U.uCloudY.value = h; U.uCam.value.set(me.x - ox, me.y + me.eye, me.z - oz); weather.origin = [ox, oz]; weather.frame(0, U); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); bar(1); ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1500); cv.focus(); if (q.has('seed') || shared) { const u = new URLSearchParams(location.search); u.delete('seed'); u.delete('s'); history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } requestAnimationFrame(() => requestAnimationFrame(() => travel.reveal(opt.fov))); setTimeout(gpuNote, 600); resumeFlight();
+  U.uCloudY.value = h; U.uCam.value.set(me.x - ox, me.y + me.eye, me.z - oz); weather.origin = [ox, oz]; weather.frame(0, U); sky.set(weather.now, hour); sky.step(true); sky.step(true); clearInterval(barT); ready = true; last = performance.now(); console.info('ready in', ((performance.now() - t0) / 1000).toFixed(1), 's'); cv.focus(); if (q.has('seed') || shared) { const u = new URLSearchParams(location.search); u.delete('seed'); u.delete('s'); history.replaceState(null, '', location.pathname + (u.size ? '?' + u : '')); } requestAnimationFrame(() => requestAnimationFrame(async () => { const e = loading.finish(); travel.reveal(opt.fov); await e; $('load').style.opacity = 0; setTimeout(loading.clear, 1500); setTimeout(gpuNote, 600); })); resumeFlight();
 }
 window.__albion = { get samples() { return opaque.samples; }, under, flight, tele, G, trails, stroll, strollOn, strollOff, rays, lowMist, attract, photo: photo.api, place, share, set auto(v) { auto = v; if (typeof resized === "undefined") resize(); else resized = true; }, me, shadows, setWeather, pause, get paused() { return paused; }, weather, sky, ground, trees, plants, water, birds, ducks, insects, sound, pool, renderer, camera, U, draw, set hour(h) { setHour(h); }, get hour() { return hour; }, get ready() { return ready; }, get fps() { return fps; }, origin, get o() { return [ox, oz]; } };
 requestAnimationFrame(frame); begin();
