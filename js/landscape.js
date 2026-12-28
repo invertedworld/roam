@@ -153,15 +153,17 @@ export class Region {
       const part = gnoise(X / 170 + n * 5.3, Z / 170, 214) + 0.42 * gnoise(X / 46 + n * 3.1, Z / 46, 215), a = (1 - smooth(0, 0.3, crag)) * smooth(40, 90, rel) * smooth(0.26, 0.5, slope) * smooth(0.5 - 0.45 * alp, 0.78, hard) * smooth(0.12 - 0.12 * alp, 0.42, part);
       if (a > 0.01) { const k = 0.1 + 0.1 * hash(n, 9, 230), up = smooth(m - k, m + k, t) - t0; h += a * T * 0.4 * up * Math.sin(Math.PI * t0) ** 0.5 * f(40); rock = a * smooth(m - k * 1.15, m - k * 0.5, t) * (1 - smooth(m + k * 0.6, m + k * 1.2, t)); gravel = 0.75 * a * smooth(0.05, 0.4, gnoise(x / 24, z / 24, 231) + 0.25) * (1 - smooth(m - k * 1.6, m - k * 0.9, t)) * smooth(0, 0.2, t); }
     }
-    /* cliffs: the slope is gathered up into one steep face of broken rock, with gentler ground above and below it. The ragged
-       edge of the bed throws out buttresses and lets in gullies, and narrow ledges run across the face */
+    /* cliffs: the slope is gathered up into one steep face of broken rock, with gentler ground above and below it. Its upper edge is
+       worn back, by more in some places than in others, so that the hill rounds over into the face. The ragged
+       edge of the bed throws out buttresses and lets in gullies */
     if (crag > 0.02 && c <= 32) {
       const T = 46, u = (H + 0.055 * x - 0.034 * z + 34 * gnoise(x / 540, z / 540, 249)) / T, n = Math.floor(u), t0 = u - n, m = 0.4 + 0.2 * hash(n, 13, 230); onLine(x, z, (m - t0) * T); const X = ON.x, Z = ON.z;
-      const r1 = 1 - 2 * Math.abs(gnoise(X / 44, Z / 44, 245)), r2 = block(3 * gnoise(X / 17, Z / 17, 246), bk) / 3, r3 = block(2 * gnoise(X / 5.2, Z / 5.2, 247), bk) / 2 * f(5.2), r4 = gnoise(X / 1.9, Z / 1.9, 248) * f(1.9);
-      const rag = ON.g * (13 * r1 * f(44) + 9 * r2 * f(17) + 2.8 * r3 * (1 - smooth(0.9, 2, c)) + 0.5 * r4), t = clamp(t0 + rag / T * smooth(0, 0.2, t0) * (1 - smooth(0.8, 1, t0)), 0, 1), part = gnoise(X / 260 + n * 4.7, Z / 260, 250) + 0.3 * r1;
+      const n2 = gnoise(X / 17, Z / 17, 246), n3 = gnoise(X / 5.2, Z / 5.2, 247), r1 = 1.29 - 2 * Math.hypot(gnoise(X / 44, Z / 44, 245), 0.26), r2 = lerp(n2, block(3 * n2, bk) / 3, 0.35), r3 = lerp(n3, block(2 * n3, bk) / 2, 0.4) * f(5.2),   /* weathered: the buttresses have round noses, and the joints are worn */
+        rill = (1 - smooth(0.06, 0.42, Math.hypot(gnoise(X / 21, Z / 21, 276) + 0.25 * gnoise(X / 7, Z / 7, 277), 0.06))) * f(21),   /* gullies that the rain has worn down the face */ r4 = gnoise(X / 1.9, Z / 1.9, 248) * f(1.9);
+      const rag = ON.g * (11 * r1 * f(44) + 6 * r2 * f(17) + 2 * r3 * (1 - smooth(0.9, 2, c)) + 0.5 * r4 - 4 * rill), t = clamp(t0 + rag / T * smooth(0, 0.2, t0) * (1 - smooth(0.8, 1, t0)), 0, 1), part = gnoise(X / 260 + n * 4.7, Z / 260, 250) + 0.3 * r1;
       const a = crag * (0.62 + 0.24 * hash(n, 11, 230)) * smooth(0.16, 0.34, hash(n, 12, 230)) * smooth(-0.35, 0.05, part);
       if (a > 0.01) {
-        const k0 = 0.066 + 0.035 * hash(n, 14, 230), k = Math.max(k0, 2.6 * c * slope / T), s = clamp((t - m + k) / (2 * k), 0, 1), w = 0.5 * r1 + 0.7 * r2 + 0.3 * r3, v = s * 5 + w, e = Math.floor(v), led = (e + smooth(0.42, 0.95, v - e) - w) / 5, up = lerp(s * s * (3 - 2 * s), clamp(led, 0, 1), 0.85 * smooth(0, 0.12, s) * (1 - smooth(0.88, 1, s)) * (1 - smooth(0.6, 2.4, c)));
+        const k0 = 0.073 + 0.038 * hash(n, 14, 230), k = Math.max(k0, 2.6 * c * slope / T), s0 = (t - m + k) / (2 * k), worn = clamp(0.75 + 0.9 * gnoise(X / 26, Z / 26, 278) + 0.3 * rill, 0.3, 1.25) * k0 / k, s = clamp(s0 < 0.5 ? s0 : 0.5 + (s0 - 0.5) / (1 + worn * (s0 - 0.5)), 0, 1), up = s * s * (3 - 2 * s);
         h += a * T * (up - t0); wall = smooth(0.12, 0.4, a) * smooth(m - 1.25 * k, m - 0.85 * k, t) * (1 - smooth(m + 0.9 * k + 1.6 * c * slope / T, m + 1.35 * k + 2.4 * c * slope / T, t)); rock = Math.max(rock, wall);
 /* scree: what falls from the face lies piled against it at the angle at which loose stone rests, in fans that spread
            from the gullies, their lower edge breaking up into the grass */
