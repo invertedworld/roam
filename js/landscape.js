@@ -406,7 +406,7 @@ export function trees(x0, z0) {
       }
     }
     if (o.q < 0.6 || o.path > 0.06 || o.fall > 0.1 || o.crag > 0.3) continue;
-    const thick = 0.62 + 0.28 * o.isle;   /* no sheep reach an island, and its trees stand closer */
+    const thick = 0.62 + 0.04 * o.isle;   /* no sheep reach an island, and its trees stand a little closer */
     const bank = o.sw > 0.5 ? 1 - smooth(2, 7 + o.sw, o.q) : 0, weep = smooth(1.8, 4, o.sw) * (1 - smooth(1.5, 7, o.q)) * (1 - smooth(40, 90, o.rel)) * (1 - o.moor), com = gnoise(x / 230, z / 230, 304), high = smooth(60, 130, o.rel); let s = -1, sc = 1;
     /* Scots pines on the moor, in clumps on the slopes below the ridges, and only now and then one alone; the exposed tops are bare */
     const clump = o.moor > 0.25 && o.rock < 0.1 && o.slope < 0.45 && o.wet < 0.7 ? smooth(0.55, 0.75, gnoise(x / 130, z / 130, 316) + 0.3 * gnoise(x / 22, z / 22, 318)) : -1, ph = hash(i, j, 317);
