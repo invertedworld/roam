@@ -6,8 +6,9 @@ import { U, LIGHT, material } from './gfx.js';
 import { clamp } from './util.js';
 const R = Math.random, rr = (a, b) => a + (b - a) * R(), MAX = 40, WAKES = 10;
 // distances in metres; the bird looks along +z and the water lies at y = 0. p: centre y, z, half sizes x, y, z, tilt, x
-const ell = (x, y, z, [cy, cz, a, b, c, t = 0, cx = 0]) => { y -= cy; z -= cz; x -= cx; if (t) { const k = Math.cos(t), s = Math.sin(t), q = y * k + z * s; z = z * k - y * s; y = q; } const k0 = Math.hypot(x / a, y / b, z / c), k1 = Math.hypot(x / a / a, y / b / b, z / c / c); return k1 < 1e-9 ? -Math.min(a, b, c) : k0 * (k0 - 1) / k1; };
-const cone = (x, y, z, [ay, az, by, bz, r0, r1]) => { const ey = by - ay, ez = bz - az, t = clamp(((y - ay) * ey + (z - az) * ez) / (ey * ey + ez * ez), 0, 1); return Math.hypot(x, y - ay - ey * t, z - az - ez * t) - r0 - (r1 - r0) * t; };
+// These are called some millions of times as the program starts, so nothing here makes an array or any other object, which would take three times as long
+const ell = (x, y, z, e) => { const a = e[2], b = e[3], c = e[4], t = e.length > 5 ? e[5] : 0; y -= e[0]; z -= e[1]; if (e.length > 6) x -= e[6]; if (t) { const k = Math.cos(t), s = Math.sin(t), q = y * k + z * s; z = z * k - y * s; y = q; } const k0 = Math.hypot(x / a, y / b, z / c), k1 = Math.hypot(x / a / a, y / b / b, z / c / c); return k1 < 1e-9 ? -Math.min(a, b, c) : k0 * (k0 - 1) / k1; };
+const cone = (x, y, z, e) => { const ay = e[0], az = e[1], r0 = e[4], r1 = e[5], ey = e[2] - ay, ez = e[3] - az, t = clamp(((y - ay) * ey + (z - az) * ez) / (ey * ey + ez * ez), 0, 1); return Math.hypot(x, y - ay - ey * t, z - az - ez * t) - r0 - (r1 - r0) * t; };
 const melt = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 // tilt is positive where the form falls towards the front
 const FORM = {
@@ -24,16 +25,17 @@ const FORM = {
     wing: [[0.0125, -0.006, 0.007, 0.0085, 0.02, 0, 0.0225]], neck: [[0.016, 0.022, 0.033, 0.028, 0.0155, 0.0135]], head: [[0.041, 0.03, 0.0165, 0.0178, 0.0205], [0.0365, 0.039, 0.0115, 0.0115, 0.0135, 0.2]],
     bill: [[0.0355, 0.0505, 0.0052, 0.0052, 0.0105, 0.5], [0.0305, 0.061, 0.0056, 0.0024, 0.0115, 0.35]], eye: [0.0445, 0.0395, 0.0036] },
 };
-function solid(f, x, y, z, parts) {
-  const k = f.k; x = Math.abs(x); let d = 1; for (const e of f.body) d = melt(d, ell(x, y, z, e), 0.05 * k); for (const e of f.tail) d = melt(d, ell(x, y, z, e), 0.026 * k); let w = 1; for (const e of f.wing) w = melt(w, ell(x, y, z, e), 0.014 * k); const b = d; d = melt(d, w, 0.011 * k);
-  for (const e of f.neck) d = melt(d, cone(x, y, z, e), 0.027 * k); let h = 1; for (const e of f.head) h = melt(h, ell(x, y, z, e), 0.02 * k); d = melt(d, h, 0.026 * k); let m = 1; for (const e of f.bill) m = melt(m, ell(x, y, z, e), 0.012 * k); if (parts) return [(d - m) / k, (b - w) / k]; return melt(d, m, 0.006 * k);
+let beak = 0, fold = 0;   // of the point last asked of solid: its nearness to the bill and to the wing
+function solid(f, x, y, z) {
+  const k = f.k, { body, tail, wing, neck, head, bill } = f; x = Math.abs(x); let d = 1; for (let i = 0; i < body.length; i++) d = melt(d, ell(x, y, z, body[i]), 0.05 * k); for (let i = 0; i < tail.length; i++) d = melt(d, ell(x, y, z, tail[i]), 0.026 * k); let w = 1; for (let i = 0; i < wing.length; i++) w = melt(w, ell(x, y, z, wing[i]), 0.014 * k); const b = d; d = melt(d, w, 0.011 * k);
+  for (let i = 0; i < neck.length; i++) d = melt(d, cone(x, y, z, neck[i]), 0.027 * k); let h = 1; for (let i = 0; i < head.length; i++) h = melt(h, ell(x, y, z, head[i]), 0.02 * k); d = melt(d, h, 0.026 * k); let m = 1; for (let i = 0; i < bill.length; i++) m = melt(m, ell(x, y, z, bill[i]), 0.012 * k); beak = (d - m) / k; fold = (b - w) / k; return melt(d, m, 0.006 * k);
 }
 // the surface of a solid, as a net of points drawn on to it
 function net(f, lo, hi, s) {
   const [A, B, C] = lo.map((l, i) => Math.ceil((hi[i] - l) / s) + 1), g = new Float32Array(A * B * C), at = (i, j, k) => (k * B + j) * A + i; for (let k = 0; k < C; k++) for (let j = 0; j < B; j++) for (let i = 0; i < A; i++) g[at(i, j, k)] = f(lo[0] + i * s, lo[1] + j * s, lo[2] + k * s);
   const id = new Int32Array(A * B * C).fill(-1), p = [], q = [], ix = [], e = s * 0.2; let m = 0;
   for (let k = 0; k < C - 1; k++) for (let j = 0; j < B - 1; j++) for (let i = 0; i < A - 1; i++) {
-    let x = 0, y = 0, z = 0, c = 0; for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) { if (a & b) continue; const a2 = a | b, u = g[at(i + (a & 1), j + (a >> 1 & 1), k + (a >> 2))], v = g[at(i + (a2 & 1), j + (a2 >> 1 & 1), k + (a2 >> 2))]; if (u < 0 === v < 0) continue; const t = u / (u - v); x += (a & 1) + (b === 1 ? t : 0); y += (a >> 1 & 1) + (b === 2 ? t : 0); z += (a >> 2) + (b === 4 ? t : 0); c++; } if (!c) continue;
+    let x = 0, y = 0, z = 0, c = 0; for (let a = 0; a < 8; a++) for (let b = 1; b < 8; b <<= 1) { if (a & b) continue; const a2 = a | b, u = g[at(i + (a & 1), j + (a >> 1 & 1), k + (a >> 2))], v = g[at(i + (a2 & 1), j + (a2 >> 1 & 1), k + (a2 >> 2))]; if (u < 0 === v < 0) continue; const t = u / (u - v); x += (a & 1) + (b === 1 ? t : 0); y += (a >> 1 & 1) + (b === 2 ? t : 0); z += (a >> 2) + (b === 4 ? t : 0); c++; } if (!c) continue;
     x = lo[0] + (i + x / c) * s; y = lo[1] + (j + y / c) * s; z = lo[2] + (k + z / c) * s; let nx, ny, nz; for (let w = 0; w < 2; w++) { nx = f(x + e, y, z) - f(x - e, y, z); ny = f(x, y + e, z) - f(x, y - e, z); nz = f(x, y, z + e) - f(x, y, z - e); const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; if (w) break; const d = clamp(f(x, y, z), -s * 0.5, s * 0.5); x -= nx * d; y -= ny * d; z -= nz * d; }
     p.push(x, y, z); q.push(nx, ny, nz); id[at(i, j, k)] = m++;
   }
@@ -42,14 +44,14 @@ function net(f, lo, hi, s) {
   return { p, q, ix };
 }
 function shape(name, coarse) {
-  const f = FORM[name], F = (x, y, z) => solid(f, x, y, z), m = net(F, ...f.box, f.cell * (coarse ? 2.1 : 1)), t = []; let n = m.p.length / 3; for (let i = 0; i < n; i++) { const [a, b] = solid(f, m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2], true); t.push(0, a, b, 0); }   // t: part, nearness to the bill, to the wing, along a strand
+  const f = FORM[name], F = (x, y, z) => solid(f, x, y, z), m = net(F, ...f.box, f.cell * (coarse ? 2.1 : 1)), t = []; let n = m.p.length / 3; for (let i = 0; i < n; i++) { solid(f, m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]); t.push(0, beak, fold, 0); }   // t: part, nearness to the bill, to the wing, along a strand
   const v = (p, q, T) => { m.p.push(...p); m.q.push(...q); t.push(...T); return n++; }, K = coarse ? 4 : 9, [ey, ez, er] = f.eye; let ex = 0.06; while (ex > 0 && F(ex, ey, ez) > 0) ex -= 0.0002;
   for (const s of [-1, 1]) { const b = n; for (let j = 0; j <= K; j++) for (let i = 0; i <= K * 2; i++) { const a = j / K * Math.PI, c = i / K * Math.PI, d = [Math.cos(a) * s, Math.sin(a) * Math.cos(c), Math.sin(a) * Math.sin(c)]; v([s * (ex - er * 0.42) + d[0] * er, ey + d[1] * er, ez + d[2] * er], d, [1, Math.hypot(d[1], d[2]) * Math.sign(d[0] * s), 0, 0]); } for (let j = 0; j < K; j++) for (let i = 0; i < K * 2; i++) { const q = b + j * (K * 2 + 1) + i; m.ix.push(q, q + 1, q + K * 2 + 1, q + 1, q + K * 2 + 2, q + K * 2 + 1); } }
   // a strand: a tapered feather through points x, y, z
   const strand = (P, r, flat, part) => { const N = P.length - 1, S = 5, b = n; P.forEach((c, i) => { const a = P[Math.max(0, i - 1)], d = P[Math.min(N, i + 1)], ty = d[1] - a[1], tz = d[2] - a[2], l = Math.hypot(ty, tz) || 1, h = r * Math.sqrt(Math.sin(Math.PI * (0.3 + 0.68 * i / N))); for (let j = 0; j < S; j++) { const e = j / S * 6.2832, ox = Math.cos(e), o = Math.sin(e), ny = tz / l * o, nz = -ty / l * o; v([c[0] + ox * h * flat, c[1] + ny * h, c[2] + nz * h], [ox, ny, nz], [part, -1, -1, i / N]); } }); for (let i = 0; i < N; i++) for (let j = 0; j < S; j++) { const e = (j + 1) % S, q = b + i * S; m.ix.push(q + j, q + S + j, q + e, q + e, q + S + j, q + S + e); } };
   if (name === 'mallard') for (const [x, w] of [[-0.006, 1], [0.007, 0.8]]) strand(Array.from({ length: 10 }, (_, i) => { const a = i / 9 * 4, r = 0.012 * w * (1 - 0.3 * i / 9); return [x, 0.084 + r - Math.cos(a) * r, -0.178 - Math.sin(a) * r]; }), 0.0038, 1.6, 2);
   if (name === 'tufted') for (let k = 0; k < (coarse ? 7 : 22); k++) { const h = (x => x - Math.floor(x))(Math.sin(k * 12.9 + 1) * 4375.5), h2 = (x => x - Math.floor(x))(Math.sin(k * 7.7 + 2) * 9151.3), x = ((k * 0.618) % 1 - 0.5) * 0.026, len = 0.6 + 0.4 * h, z0 = 0.05 + 0.014 * h2; let y0 = 0.175; while (y0 > 0.1 && F(x, y0, z0) > 0) y0 -= 0.0005; strand([0, 0.2, 0.42, 0.64, 0.84, 1].map(u => [x * (1 + 0.25 * u), y0 - 0.002 + u * 0.005 - u * u * 0.043 * len, z0 - 0.052 * len * u + 0.008 * u * u - 0.004]), coarse ? 0.004 : 0.0026, 1.2, 3); }
-  if (name === 'duckling' && !coarse) { const N = t.findIndex((e, i) => i % 4 === 0 && e > 0) / 4, I = m.ix.filter((_, i) => m.ix[i - i % 3] < N), SH = 7; for (let l = 1; l <= SH; l++) { const b = n; for (let i = 0; i < N; i++) v(m.p.slice(i * 3, i * 3 + 3), m.q.slice(i * 3, i * 3 + 3), [4, t[i * 4 + 1], t[i * 4 + 2], l / SH]); for (const i of I) m.ix.push(b + i); } }   // layers in which the tips of the down are drawn
+  if (name === 'duckling' && !coarse) { let N = 0; while (t[N * 4] === 0) N++; const T = m.ix.length, SH = 7; for (let l = 1; l <= SH; l++) { const b = n; for (let i = 0; i < N; i++, n++) { m.p.push(m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]); m.q.push(m.q[i * 3], m.q[i * 3 + 1], m.q[i * 3 + 2]); t.push(4, t[i * 4 + 1], t[i * 4 + 2], l / SH); } for (let i = 0; i < T; i += 3) if (m.ix[i] < N) m.ix.push(b + m.ix[i], b + m.ix[i + 1], b + m.ix[i + 2]); } }   // layers in which the tips of the down are drawn
   const g = new THREE.InstancedBufferGeometry(), put = (k, a, c) => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(a), c)); put('position', m.p, 3); put('normal', m.q, 3); put('part', t, 4); g.setIndex(m.ix); return g;
 }
 const VS = /* glsl */`

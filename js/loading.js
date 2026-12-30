@@ -13,8 +13,8 @@ if (document.documentElement.classList.contains('going')) {   // the picture of 
   const here = () => { const s = new Sapling(canvas(), { seconds, ...dims() }); s.face = 'Marcellus,'; let on = true; const go = n => { if (!on) return; const o = s.frame(n); show(s.est.shown); if (o) opened(); else requestAnimationFrame(go); }; requestAnimationFrame(go); stop = () => on = false; send = m => { if (m.w) s.size(m.w, m.h, m.dpr); else if (m.done) s.est.finish(); else s.est.real = m.real; }; };
   if (typeof Worker === 'function' && HTMLCanvasElement.prototype.transferControlToOffscreen && window.OffscreenCanvasRenderingContext2D) {
     drawn = new Promise(r => { begun = r; setTimeout(r, 1500); });
-    const c = canvas(), w = new Worker(new URL('./sapling.js', import.meta.url), { type: 'module' }), off = c.transferControlToOffscreen(); w.postMessage({ canvas: off, seconds, ...dims() }, [off]);
-    w.onmessage = e => { begun(); show(e.data.v); if (e.data.open) opened(); }; w.onerror = () => { begun(); w.terminate(); c.remove(); here(); }; send = m => w.postMessage(m); stop = () => w.terminate();
+    const c = canvas(), w = new Worker(new URL('./sapling.js', import.meta.url), { type: 'module' }), off = c.transferControlToOffscreen(); w.postMessage({ canvas: off, seconds, hoards: /^Apple/.test(navigator.vendor), ...dims() }, [off]);
+    w.onmessage = e => { begun(); w.postMessage({ taken: e.data.drawn }); show(e.data.v); if (e.data.open) opened(); }; w.onerror = () => { begun(); w.terminate(); c.remove(); here(); }; send = m => w.postMessage(m); stop = () => w.terminate();
   } else here();
 }
 await drawn;   // a worker cannot begin while the page is busy, so the rest of the program waits for its first frame

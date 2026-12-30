@@ -53,10 +53,16 @@ export class Sapling {
   }
 }
 
+/* Safari keeps every frame that a worker draws until the page is free to take it. While the page is busy they mount up, some
+   5 MB each and 60 a second on a phone, and in a few seconds they filled all the memory a phone allows a page, which was then
+   restarted. So the page answers each message, and the worker knows how many frames wait. With more than a few waiting it draws
+   eight a second, and none once they come to 160 MB. Other browsers hold a worker back by themselves. */
 if (typeof document === 'undefined') {
-  let s = null, told = 0; const go = now => { const open = s.frame(now); if (open || now - told > 100) { told = now; postMessage({ v: s.est.shown, open }); } if (!open) requestAnimationFrame(go); };
+  let s = null, told = 0, drawn = 0, taken = 0, said = 0, last = 0, hoards = false; const go = now => {
+    const wait = hoards ? drawn - taken : 0; let open = false; if (wait < 6 || (now - last > 125 && wait * s.cv.width * s.cv.height * 4 < 160e6)) { open = s.frame(now); drawn++; last = now; }
+    if (open || (drawn > said && now - told > 100)) { told = now; said = drawn; postMessage({ v: s.est.shown, open, drawn }); } if (!open) requestAnimationFrame(go); };
   onmessage = e => {
-    const m = e.data; if (m.canvas) { s = new Sapling(m.canvas, m); requestAnimationFrame(go); try { const f = new FontFace('Marcellus', `url(${new URL('../assets/fonts/marcellus.woff2', import.meta.url)})`); f.load().then(() => { self.fonts.add(f); s.face = 'Marcellus,'; }, () => {}); } catch { /* the next face in the list is used */ } }
+    const m = e.data; if (m.taken) taken = m.taken; else if (m.canvas) { s = new Sapling(m.canvas, m); hoards = m.hoards; requestAnimationFrame(go); try { const f = new FontFace('Marcellus', `url(${new URL('../assets/fonts/marcellus.woff2', import.meta.url)})`); f.load().then(() => { self.fonts.add(f); s.face = 'Marcellus,'; }, () => {}); } catch { /* the next face in the list is used */ } }
     else if (m.w) s.size(m.w, m.h, m.dpr); else if (m.done) s.est.finish(); else s.est.real = m.real;
   };
 }
