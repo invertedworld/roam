@@ -127,6 +127,9 @@ export function material({ vs, fs, uniforms = {}, defines = {}, side = THREE.Fro
   return { main: mk(false), shadow: depth ? mk(true) : null };
 }
 
+// gives up a model's numbers once they have gone to the graphics processor. Only for one that is never disposed of nor read again
+export function handOver(g) { g.computeBoundingSphere(); for (const a of [...Object.values(g.attributes), g.index]) a?.onUpload(function () { this.array = null; }); return g; }
+
 // three nested shadow maps round the eye
 export class Shadows {
   constructor(size = 2048) {   // the maps' size in texels: smaller on weaker graphics

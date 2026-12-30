@@ -6,14 +6,15 @@ export class Sheet {
   // f draws in a square of 1 by 1, its foot at (0, 0), up being +y and x from -0.5 to 0.5
   cell(i, f) { const g = this.g, s = this.s; g.save(); g.beginPath(); g.rect((i % this.cols) * s + 3, Math.floor(i / this.cols) * s + 3, s - 6, s - 6); g.clip(); g.translate((i % this.cols + 0.5) * s, (Math.floor(i / this.cols) + 1) * s - 3); g.scale(s, -s); g.lineCap = 'round'; g.lineJoin = 'round'; f(g, this.R); g.restore(); }
   uv(i) { return [(i % this.cols) / this.cols, 1 - (Math.floor(i / this.cols) + 1) / this.rows, 1 / this.cols, 1 / this.rows]; }
+  // the sheet as a texture. It is called once: the canvas is given up, and the pixels too when they have gone to the graphics processor
   texture(aniso = 8) {
     const { cols, rows, s } = this, W = cols * s, im = this.g.getImageData(0, 0, W, rows * s), d = im.data;
     for (let i = 0; i < cols * rows; i++) {               // clear texels take the cell's own mean colour, so no dark rim bleeds in
       const x0 = (i % cols) * s, y0 = Math.floor(i / cols) * s; let r = 0, g = 0, b = 0, n = 1e-6; for (let y = 0; y < s; y += 2) for (let x = 0; x < s; x += 2) { const k = ((y0 + y) * W + x0 + x) * 4; if (d[k + 3] > 200) { r += d[k]; g += d[k + 1]; b += d[k + 2]; n++; } } r /= n; g /= n; b /= n;
       for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { const k = ((y0 + y) * W + x0 + x) * 4, a = d[k + 3] / 255; if (a < 0.99) { const t = Math.min(1, a * 1.0); d[k] = r + (d[k] - r) * t; d[k + 1] = g + (d[k + 1] - g) * t; d[k + 2] = b + (d[k + 2] - b) * t; } }
     }
-    const out = new Uint8Array(d.length); for (let y = 0; y < rows * s; y++) out.set(d.subarray((rows * s - 1 - y) * W * 4, (rows * s - y) * W * 4), y * W * 4);
-    const t = new THREE.DataTexture(out, W, rows * s); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; t.needsUpdate = true; return t;
+    this.c.width = this.c.height = 0; this.c = this.g = null; const H = rows * s, out = new Uint8Array(d.buffer), L = W * 4, row = new Uint8Array(L); for (let y = 0; y < H >> 1; y++) { const a = y * L, b = (H - 1 - y) * L; row.set(out.subarray(a, a + L)); out.copyWithin(a, b, b + L); out.set(row, b); }   // turned the other way up, in place
+    const t = new THREE.DataTexture(out, W, H); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = aniso; t.needsUpdate = true; t.onUpdate = () => { t.onUpdate = null; t.source.data = { width: W, height: H, data: null }; }; return t;
   }
 }
 export const hsl = (h, s, l) => `hsl(${h} ${s}% ${l}%)`;

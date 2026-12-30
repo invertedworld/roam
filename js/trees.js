@@ -2,7 +2,7 @@
    go, until none is left; leaves are then set on the outer twigs. Close by a tree is drawn whole, further off with fewer
    and larger sprays, and beyond that as a picture of itself taken from twenty-four sides. */
 import * as THREE from 'three';
-import { U, LIGHT, TRI, WIND, DITHER, material } from './gfx.js';
+import { U, LIGHT, TRI, WIND, DITHER, material, handOver } from './gfx.js';
 import { Sheet, branchlet, leaf, pinnate, hsl } from './atlas.js';
 import { rng, clamp, lerp, gnoise, smooth } from './util.js';
 import { SPECIES, TREE_TILE, TREE_N } from './landscape.js';
@@ -20,9 +20,9 @@ function tone(name, season, R) {
   return name === 'beech' && R() < 0.1 ? [30, 32, 46 + R() * 8] : null;   // winter: bare, but for the dead leaves young beech keeps
 }
 const berries = (g, R, x, y, n, h, l, sat = 78) => { for (let i = 0; i < n; i++) { g.fillStyle = hsl(h + R() * 6, sat, l + R() * 8); g.beginPath(); g.arc(x + (R() - 0.5) * 0.05, y + (R() - 0.5) * 0.05, 0.0085, 0, 7); g.fill(); } };
-function leafSheet(season = 'summer') {
+function leafSheet(season = 'summer', cell = 1024) {
   // size is the leaf's length as a share of the spray's, so that each comes out as long as it is in life
-  const S = new Sheet(4, 4, 1024, 5), as = (name, draw) => (g, R, x, y, a, k, d) => { const c = tone(name, season, R); if (c) draw(g, R, x, y, a, k, dim(c, d)); };
+  const S = new Sheet(4, 4, cell, 5), as = (name, draw) => (g, R, x, y, a, k, d) => { const c = tone(name, season, R); if (c) draw(g, R, x, y, a, k, dim(c, d)); };
   const bare = season === 'winter' ? { tw: 0.55, tc: [24, 14, 30] } : {}, twig = name => season === 'winter' && name === 'birch' ? { tw: 0.45, tc: [8, 22, 26] } : bare;   /* bare twigs: fine and grey, a birch's purplish */
   const on = (name, shape, o) => (g, R) => branchlet(g, R, { leaf: as(name, (g, R, x, y, a, k, c) => leaf(g, R, x, y, a, k, shape, c)), ...o, ...twig(name) });
   const feather = (name, pairs, w, o) => (g, R) => branchlet(g, R, { leaf: as(name, (g, R, x, y, a, k, c) => pinnate(g, R, x, y, a, k, pairs, 'leaflet', c, w)), ...o, ...bare });
@@ -186,7 +186,7 @@ centroid varying vec3 vW,vN; varying vec2 vU; centroid varying vec4 vX,vC; varyi
 ` + LIGHT + SURF + /* glsl */`
 void main(){ vec3 face=cross(dFdx(vW),dFdy(vW)); if(vFade<.02) discard;
   vec3 N=normalize(vN+vec3(0,1e-4,0)), V=normalize(uCam-vW); float a=1.; vec3 c=max(vC.rgb,0.); float leafy=0.;
-  if(vX.x>1.5){ c=rockCol(vW,N,c); } else if(vX.x>.5){ vec4 t=texture2D(uLeaf,vU); if(uMix>0.) t=mix(t,texture2D(uLeaf2,vU),uMix);   /* between two seasons the leaves of both, mixed */ vec2 z=fwidth(vU)*4096.; float lod=max(0.,log2(max(z.x,z.y))); t.a=min(1.,t.a*mix(1.,2.6,uBare*clamp(lod/3.,0.,1.))*(1.+uThick)); float th=mix(.45,.26,clamp(lod/4.,0.,1.)); if(t.a<th*.6) discard;   /* bare twigs would thin to nothing with distance */ a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); c*=t.rgb; leafy=1.; }
+  if(vX.x>1.5){ c=rockCol(vW,N,c); } else if(vX.x>.5){ vec4 t=texture2D(uLeaf,vU); if(uMix>0.) t=mix(t,texture2D(uLeaf2,vU),uMix);   /* between two seasons the leaves of both, mixed */ vec2 z=fwidth(vU)*vec2(textureSize(uLeaf,0)); float lod=max(0.,log2(max(z.x,z.y))); t.a=min(1.,t.a*mix(1.,2.6,uBare*clamp(lod/3.,0.,1.))*(1.+uThick)); float th=mix(.45,.26,clamp(lod/4.,0.,1.)); if(t.a<th*.6) discard;   /* bare twigs would thin to nothing with distance */ a=clamp((t.a-th)/max(fwidth(t.a),.0001)+.5,0.,1.); c*=t.rgb; leafy=1.; }
   else { c=barkCol(vU,c,vX.z,N,vX.w); }
   if(uMode>1.5){ gl_FragColor=vec4(N*.5+.5,a); return; } if(uMode>.5){ gl_FragColor=vec4(sqrt(c*mix(.38,1.08,vC.a)),a); return; }
   if(uSnow.x>.02){ float k=smoothstep(.1,.5,uSnow.x)*(leafy>.5?smoothstep(.3,.85,N.y)*mix(.85,.5,uBare):smoothstep(.45,.9,N.y)*.9); if(leafy>.5){ face=normalize(face+1e-9); face*=dot(face,V)<0.?-1.:1.; k=snowySpray(smoothstep(.1,.7,face.y),N.y,texture2D(uNoise,vW.xz*.23+vW.y*.11).g*.6+texture2D(uNoise,vW.xz*.05+vW.y*.037+.3).b*.4,vC.a)*(c.g>c.r*1.05?1.:.75); } c=mix(c,SNOW*(leafy>.5?.95:.8),k); }   /* snow along the tops of boughs and limbs */
@@ -220,14 +220,15 @@ void main(){ if(vFade<.02) discard; vec4 t=pic(uCol); if(uMix>0.) t=mix(t,pic(uC
 #endif`;
 
 export class Trees {
-  constructor(renderer, scene, shadowScene, pool) {
-    this.scene = scene; this.shadowScene = shadowScene; this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.leafTex = { value: leafSheet().texture() }; this.leaf2 = { value: this.leafTex.value }; this.mix = { value: 0 }; this.sheet = new Sheet(4, 4, 4, 1);
+  constructor(renderer, scene, shadowScene, pool, leaf = 1024) {   // leaf: the side of a spray's picture, in texels
+    this.leaf = leaf; this.scene = scene; this.shadowScene = shadowScene; this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.leafTex = { value: leafSheet('summer', leaf).texture() }; this.leaf2 = { value: this.leafTex.value }; this.mix = { value: 0 }; this.sheet = new Sheet(4, 4, 4, 1);
     this.crown = { value: new THREE.Vector4(0.45, 0.55, 0.35, 1.15) }; this.bare = { value: 0 }; this.season = 'summer'; this.NEAR = 38; this.MID = 105; this.FAR = 2600; this.models = []; const cellOf = (s, v) => s === 6 && v ? 12 : s === 12 ? 13 : s;
     SPECIES.forEach((name, s) => { for (let v = 0; v < 2; v++) { const f = FORM[name], R = rng(1000 + s * 17 + v * 5), T = grow(f, R, v), uv = this.sheet.uv(cellOf(s, v)), a = new Mesh3(), b = new Mesh3(); wood(a, T, f, 0.009, false); const spray = (M, far) => leaves(M, T, f, uv, rng(5000 + s * 17 + v * 5), Math.round(f.cards * 1.7), f.card * 0.8, Math.round(f.cards * 0.72 * (f.dense || 1)), f.dense ? 1.9 : 1.5, far); spray(a, false); wood(b, T, f, f.h > 8 ? 0.035 : 0.015, true); spray(b, true); const half = Math.max(T.H * 0.53, T.rad * 1.35 + f.card * 0.5); this.models.push({ geo: [a.geo(), b.geo()], H: T.H, half, mid: T.H * 0.5, r: f.girth }); } });
     for (let v = 0; v < 2; v++) this.models.push({ geo: [rock(31 + v * 7, 5), rock(31 + v * 7, 2)], H: 1, half: 1.4, mid: 0.4, r: 1.0, rock: true });
+    for (const m of this.models) m.geo.forEach(handOver);
     this.vars = this.models.map(m => new THREE.Vector4(m.half, m.mid, m.H, 0)); this.capture(renderer);
     this.sets = this.models.map((m, i) => m.geo.map((g, l) => {
-      const ig = new THREE.InstancedBufferGeometry(); for (const k in g.attributes) ig.setAttribute(k, g.attributes[k]); ig.setIndex(g.index); const cap = l ? 900 : 160; ig.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.instanceCount = 0;
+      const ig = new THREE.InstancedBufferGeometry(); ig.boundingSphere = g.boundingSphere; for (const k in g.attributes) ig.setAttribute(k, g.attributes[k]); ig.setIndex(g.index); const cap = l ? 900 : 160; ig.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); ig.instanceCount = 0;
       const far = m.rock ? 420 : this.MID, fade = l ? [this.NEAR - 10, this.NEAR - 2, far - 11, far + 2] : [-2, -1, this.NEAR - 2, this.NEAR + 6]; const mat = material({ vs: TVS, fs: TFS, side: m.rock ? THREE.FrontSide : THREE.DoubleSide, a2c: true, uniforms: { uLeaf: this.leafTex, uLeaf2: this.leaf2, uMix: this.mix, uFade: { value: new THREE.Vector4(...fade) }, uTall: { value: m.H }, uCrown: this.crown, uBare: this.bare, uMode: { value: 0 }, uFlip: { value: l } } });
       const a = new THREE.Mesh(ig, mat.main), b = new THREE.Mesh(ig, mat.shadow); a.frustumCulled = b.frustumCulled = false; b.userData.cascade = c => ig.instanceCount > 0 && (l ? c === 1 || (c === 2 && m.rock) : c < 2); scene.add(a); shadowScene.add(b); return { ig, cap, a, n: 0 };
     }));
@@ -239,7 +240,7 @@ export class Trees {
     const mat = material({ vs: TVS, fs: TFS, side: THREE.DoubleSide, depth: false, uniforms: { uLeaf: this.leafTex, uLeaf2: this.leafTex, uMix: { value: 0 }, uFade: { value: new THREE.Vector4(-2, -1, 1e8, 1e9) }, uTall: { value: 1 }, uCrown: this.crown, uBare: { value: 0 }, uMode: mode, uFlip: { value: 0 }, uThick: { value: 0 } } }).main;
     for (const [t, m, c] of [[this.col, 1, new THREE.Color(0.3, 0.36, 0.16)], [this.nor, 2, new THREE.Color(0.5, 0.85, 0.5)]]) {
       mode.value = m; r.setRenderTarget(t); t.scissorTest = false; t.viewport.set(0, 0, W, H); t.texture.generateMipmaps = false; r.setRenderTarget(t); r.setClearColor(c, 0); r.clear();
-      this.models.slice(0, SPECIES.length * 2).forEach((M, k) => { mat.uniforms.uThick.value = k >> 1 === SPECIES.indexOf('pine') ? 1.6 : 0;   /* the pine's fine needles would thin to specks in the small picture */ const g = new THREE.InstancedBufferGeometry(); for (const a in M.geo[1].attributes) g.setAttribute(a, M.geo[1].attributes[a]); g.setIndex(M.geo[1].index); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([0, 0.5, 0, -1]), 4)); g.instanceCount = 1; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; sc.add(me); cam.left = cam.bottom = -M.half / 0.98; cam.right = cam.top = M.half / 0.98; cam.near = 0.1; cam.far = 200; cam.updateProjectionMatrix();
+      this.models.slice(0, SPECIES.length * 2).forEach((M, k) => { mat.uniforms.uThick.value = k >> 1 === SPECIES.indexOf('pine') ? 1.6 : 0;   /* the pine's fine needles would thin to specks in the small picture */ const g = new THREE.InstancedBufferGeometry(); g.boundingSphere = M.geo[1].boundingSphere; for (const a in M.geo[1].attributes) g.setAttribute(a, M.geo[1].attributes[a]); g.setIndex(M.geo[1].index); g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array([0, 0, 0, 1]), 4)); g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([0, 0.5, 0, -1]), 4)); g.instanceCount = 1; const me = new THREE.Mesh(g, mat); me.frustumCulled = false; sc.add(me); cam.left = cam.bottom = -M.half / 0.98; cam.right = cam.top = M.half / 0.98; cam.near = 0.1; cam.far = 200; cam.updateProjectionMatrix();
         for (let e = 0; e < 3; e++) for (let a = 0; a < 8; a++) { const az = a * Math.PI / 4, el = e * Math.PI / 6 + (e === 0 ? 0.06 : 0); cam.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(80); cam.position.y += M.mid; cam.lookAt(0, M.mid, 0); const x = ((k % 4) * 8 + a) * 128, y = (Math.floor(k / 4) * 3 + e) * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; r.setRenderTarget(t); r.render(sc, cam); }
         { cam.position.set(0, M.mid + 80, 0); cam.up.set(0, 0, -1); cam.lookAt(0, M.mid, 0); cam.up.set(0, 1, 0); const x = k * 128, y = 21 * 128; t.viewport.set(x, y, 128, 128); t.scissor.set(x, y, 128, 128); t.scissorTest = true; if (k === SPECIES.length * 2 - 1) t.texture.generateMipmaps = true; r.setRenderTarget(t); r.render(sc, cam); }   /* and from straight above, in the last row, the top of the picture to the north */ sc.remove(me); });
       t.scissorTest = false;
@@ -247,7 +248,7 @@ export class Trees {
   }
   /* The leaves of a season, and the pictures of the distant trees taken with them, are made when first wanted and kept:
      the leaves of every season, and the pictures of the two seasons last used. Between two seasons both are drawn, mixed. */
-  leavesOf(season) { const kept = this.kept ??= { summer: this.leafTex.value }; return kept[season] ??= leafSheet(season).texture(); }
+  leavesOf(season) { const kept = this.kept ??= { summer: this.leafTex.value }; return kept[season] ??= leafSheet(season, this.leaf).texture(); }
   picsOf(season, renderer) {
     const pics = this.pics ??= { summer: { col: this.col, nor: this.nor } }; if (pics[season]) return pics[season];
     const was = this.leafTex.value; this.leafTex.value = this.leavesOf(season); this.capture(renderer); this.leafTex.value = was; return (pics[season] = { col: this.col, nor: this.nor });

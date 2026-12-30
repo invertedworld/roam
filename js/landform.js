@@ -63,8 +63,13 @@ function unbend(a, b) {
 /* ---------- erosion ---------- */
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1], DL = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2];
 
+/* The arrays a tile is worked out in come to some 100 MB. A browser may be slow to clear them away, and a phone has no room for
+   those of several tiles, so each is given up as soon as the tile is made; what goes out with the finished tile is made apart from them. */
+const WORK = [], work = (T, n) => { const a = new T(n); WORK.push(a.buffer); return a; }, copy = a => { const b = work(a.constructor, a.length); b.set(a); return b; };
+const clearWork = () => { for (const b of WORK) b.transfer?.(0); WORK.length = 0; };
+
 class Heap {                                              // a binary heap of cells, lowest first
-  constructor(n) { this.k = new Float32Array(n); this.v = new Int32Array(n); this.n = 0; }
+  constructor(n) { this.k = work(Float32Array, n); this.v = work(Int32Array, n); this.n = 0; }
   push(k, v) { let i = this.n++; const K = this.k, V = this.v; while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; }
   pop() {
     const K = this.k, V = this.v, r = V[0], k = K[--this.n], v = V[this.n], n = this.n; let i = 0;
@@ -76,11 +81,11 @@ class Heap {                                              // a binary heap of ce
 class Sim {
   constructor(N, cell, x0, z0) {
     this.N = N; this.cell = cell; this.x0 = x0; this.z0 = z0; const n = N * N;
-    this.h = new Float32Array(n); this.sink = new Uint8Array(n); this.base = new Float32Array(n); this.kf = new Float32Array(n);
-    this.rcv = new Int32Array(n); this.len = new Float32Array(n); this.order = new Int32Array(n); this.area = new Float32Array(n);
-    this.done = new Uint8Array(n); this.heap = new Heap(n); this.tmp = new Float32Array(n); this.setBase(); this.steep = new Float32Array(n); for (let c = 0; c < n; c++) this.steep[c] = mountain(x0 + (c % N) * cell, z0 + ((c / N) | 0) * cell);
+    this.h = work(Float32Array, n); this.sink = work(Uint8Array, n); this.base = work(Float32Array, n); this.kf = work(Float32Array, n);
+    this.rcv = work(Int32Array, n); this.len = work(Float32Array, n); this.order = work(Int32Array, n); this.area = work(Float32Array, n);
+    this.done = work(Uint8Array, n); this.heap = new Heap(n); this.tmp = work(Float32Array, n); this.setBase(); this.steep = work(Float32Array, n); for (let c = 0; c < n; c++) this.steep[c] = mountain(x0 + (c % N) * cell, z0 + ((c / N) | 0) * cell);
     // each way out of a cell is a little easier or harder than its slope says, so that streams do not follow the grid
-    this.ease = new Float32Array(n * 8); const bi = Math.round(x0 / cell), bj = Math.round(z0 / cell);
+    this.ease = work(Float32Array, n * 8); const bi = Math.round(x0 / cell), bj = Math.round(z0 / cell);
     for (let c = 0; c < n; c++) for (let d = 0; d < 8; d++) this.ease[c * 8 + d] = 0.55 + 0.9 * hash(bi + c % N, bj + ((c / N) | 0), 190 + d);
   }
   setBase() {
@@ -139,7 +144,7 @@ class Sim {
     for (let c = 0; c < n; c++) if (lake[c] >= 0) h[c] = keep[c];
   }
   sortByHeight() {                                        // a stack order from the outlets up
-    const { rcv, order, done } = this, n = rcv.length, first = this.first ||= new Int32Array(n), next = this.next ||= new Int32Array(n);
+    const { rcv, order, done } = this, n = rcv.length, first = this.first ||= work(Int32Array, n), next = this.next ||= work(Int32Array, n);
     first.fill(-1); let m = 0;
     for (let c = 0; c < n; c++) if (rcv[c] !== c) { next[c] = first[rcv[c]]; first[rcv[c]] = c; }
     for (let c = 0; c < n; c++) if (rcv[c] === c) order[m++] = c;
@@ -179,7 +184,8 @@ class Sim {
 export const STREAM_A = 48000, RILL_A = 9000;             // square metres drained by the smallest stream and the smallest gully
 export const halfWidth = A => A < STREAM_A ? 0.22 + 0.2 * (A / STREAM_A) : 0.42 + 0.00118 * Math.sqrt(A - STREAM_A);
 
-export function makeTile(tx, tz) {
+export function makeTile(tx, tz) { try { return workOut(tx, tz); } finally { clearWork(); } }
+function workOut(tx, tz) {
   const x0 = tx * TILE - APRON, z0 = tz * TILE - APRON;
   let s = new Sim(WINDOW / 64, 64, x0, z0);
   for (let j = 0; j < s.N; j++) for (let i = 0; i < s.N; i++) {
@@ -195,7 +201,7 @@ export function makeTile(tx, tz) {
   s = s.finer(); for (let i = 0; i < 14; i++) s.step(1, 0.08, 170);
   s = s.finer(); for (let j = 0; j < s.N; j++) for (let i = 0; i < s.N; i++) { const b = baseLevel(x0 + i * CELL), c = j * s.N + i; s.h[c] = b + raised(s.h[c] - b); }
   for (let i = 0; i < 9; i++) s.step(1, 0.075, 70);
-  s.route(); s.lake = new Int16Array(s.N * s.N).fill(-1); s.lakes = []; makeLakes(s, tx, tz); if (s.lakes.length) s.route2();
+  s.route(); s.lake = work(Int16Array, s.N * s.N).fill(-1); s.lakes = []; makeLakes(s, tx, tz); if (s.lakes.length) s.route2();
   return finish(s, tx, tz);
 }
 
@@ -233,7 +239,7 @@ function makeLakes(s, tx, tz) {
    how near each point of the kept grid is to a lake, K its level, and (x0, z0) the grid's first point. */
 export const ISLE = 8;                                    // a piece of the list: x, z, radius, how much longer it is than broad, the way it lies (as a cosine and a sine), height, nature (0 to 1)
 function islands(E, K, x0, z0, segs) {
-  const out = [], n = GN * GN, far = new Float32Array(n).fill(1e9), seen = new Uint8Array(n);
+  const out = [], n = GN * GN, far = work(Float32Array, n).fill(1e9), seen = work(Uint8Array, n);
   // how far each point of the water lies from the shore, in cells, by two sweeps
   for (let c = 0; c < n; c++) { const i = c % GN; if (E[c] < 0.97 || i < 1 || i > GN - 2 || c < GN || c >= n - GN) far[c] = 0; }
   const step = (c, a, b, d, e) => { if (far[c]) far[c] = Math.min(far[c], far[c + a] + 1, far[c + b] + 1, far[c + d] + 1.414, far[c + e] + 1.414); };
@@ -277,7 +283,7 @@ export function spline(g, N, u, v, out) {
 /* Where the streams of the hills run in gorges, 0 to 1: here and there along the larger of them, where they fall steeply.
    There the water spreads to several times its width, over rapids, and has cut down between walls of rock. */
 function gorges(s, X, Z, cells, main) {
-  const { N, h, area, rcv, len, sink, lake } = s, g = new Float32Array(N * N), t = new Float32Array(N * N);
+  const { N, h, area, rcv, len, sink, lake } = s, g = work(Float32Array, N * N), t = work(Float32Array, N * N);
   const near = c => { for (let v = -4; v <= 4; v++) for (let u = -4; u <= 4; u++) { const q = c + u + v * N; if (q >= 0 && q < h.length && (lake[q] >= 0 || sink[q])) return true; } return false; };
   for (const c of cells) {
     if (area[c] < 1.2e5) continue; const x = X[c], z = Z[c], w = smooth(0.06, 0.34, gnoise(x / 640, z / 640, 186) + 0.4 * gnoise(x / 230, z / 230, 187)); if (w <= 0) continue;
@@ -294,7 +300,7 @@ function gorges(s, X, Z, cells, main) {
    a fall; how far it is from the foot of the last and to the lip of the next; the height of the last; and the falls' length. */
 const APART = 72;                                         // along the model's cells, whose corners are afterwards rounded off: not less than 50 m on the ground
 function falls(s, L, cells, main, live, gorge, wide) {
-  const { N, h, rcv, len, area, x0, z0 } = s, n = N * N, F = { come: Float32Array.from(L), go: Float32Array.from(L), past: new Float32Array(n).fill(1e3), next: new Float32Array(n).fill(1e3), last: new Float32Array(n), run: new Float32Array(n) }, I = Math.round(x0 / CELL), J = Math.round(z0 / CELL);
+  const { N, h, rcv, len, area, x0, z0 } = s, n = N * N, F = { come: copy(L), go: copy(L), past: work(Float32Array, n).fill(1e3), next: work(Float32Array, n).fill(1e3), last: work(Float32Array, n), run: work(Float32Array, n) }, I = Math.round(x0 / CELL), J = Math.round(z0 / CELL);
   for (const b of cells) {                                // from the outlets up, each course from its lower end: what it joins is settled before it
     const r0 = rcv[b]; if (area[b] < STREAM_A || (live[r0] && main[r0] === b)) continue; const C = [b]; for (let c = main[b]; c >= 0 && live[c] && area[c] >= STREAM_A; c = main[c]) C.push(c); C.reverse();
     const m = C.length, at = new Float64Array(m + 1); for (let i = 0; i < m; i++) at[i + 1] = at[i] + len[C[i]];
@@ -317,7 +323,7 @@ function falls(s, L, cells, main, live, gorge, wide) {
 /* About a gorge the whole valley is made to wind, and its stream with it: the ground there is read from a little to one side
    and then the other. sway gives, for a point of the model, the point to which it is moved; unsway the reverse. */
 function swaying(s, gorge, cells) {
-  const { N, x0, z0 } = s, R = 12, f = new Float32Array(N * N); let any = false;
+  const { N, x0, z0 } = s, R = 12, f = work(Float32Array, N * N); let any = false;
   for (const c of cells) { const g = gorge[c]; if (g < 0.02) continue; any = true; const i = c % N, j = (c / N) | 0; for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const a = i + u, b = j + v; if (a < 0 || b < 0 || a >= N || b >= N) continue; const w = g * (1 - smooth(1, R, Math.hypot(u, v))), k = b * N + a; if (w > f[k]) f[k] = w; } }
   const O = [0, 0], shift = (x, z) => {
     O[0] = O[1] = 0; if (!any) return O; const u = clamp((x - x0) / CELL, 0, N - 1.001), v = clamp((z - z0) / CELL, 0, N - 1.001), a = u | 0, b = v | 0, p = u - a, q = v - b, k = b * N + a, m = (f[k] * (1 - p) + f[k + 1] * p) * (1 - q) + (f[k + N] * (1 - p) + f[k + N + 1] * p) * q; if (m <= 0) return O;
@@ -328,7 +334,7 @@ function swaying(s, gorge, cells) {
 /* Where cliffs stand, 0 to 1: on steep ground in some parts of the hills, and oftener in the mountains. Clear of the
    streams, whose courses are settled already. */
 function cliffs(s) {
-  const { N, h, x0, z0, steep } = s, m = new Float32Array(N * N);
+  const { N, h, x0, z0, steep } = s, m = work(Float32Array, N * N);
   for (let j = 2; j < N - 2; j++) for (let i = 2; i < N - 2; i++) {
     const c = j * N + i, x = x0 + i * CELL, z = z0 + j * CELL, rel = h[c] - baseLevel(x); if (rel < 55 || s.lake[c] >= 0) continue;
     const sl = Math.hypot(h[c + 2] - h[c - 2], h[c + 2 * N] - h[c - 2 * N]) / (4 * CELL); if (sl < 0.28) continue;
@@ -343,30 +349,30 @@ export const SEG = 14, PSEG = 6;                          // a piece of path: ax
 function finish(s, tx, tz) {
   const { N, h, rcv, area, sink, x0, z0, order, lake, lakes } = s, n = N * N, LV = c => lakes[lake[c]].level;
   tabulate(tx * TILE - MARGIN * CELL, tz * TILE - MARGIN * CELL, GN);
-  const X = new Float64Array(n), Z = new Float64Array(n), live = new Uint8Array(n), main = new Int32Array(n).fill(-1), cells = [];
+  const X = work(Float64Array, n), Z = work(Float64Array, n), live = work(Uint8Array, n), main = work(Int32Array, n).fill(-1), cells = [];
   for (let c = 0; c < n; c++) {
     const i = c % N, j = (c / N) | 0; X[c] = x0 + i * CELL + (hash(tx * 0 + Math.round(x0 / CELL) + i, Math.round(z0 / CELL) + j, 150) - 0.5) * 9; Z[c] = z0 + j * CELL + (hash(Math.round(x0 / CELL) + i, Math.round(z0 / CELL) + j, 151) - 0.5) * 9;
     if (area[c] >= RILL_A && !sink[c] && lake[c] < 0 && i > 2 && j > 2 && i < N - 3 && j < N - 3) live[c] = 1;
   }
   for (let q = 0; q < n; q++) { const c = order[q]; if (live[c]) { cells.push(c); const r = rcv[c]; if (main[r] < 0 || area[c] > area[main[r]]) main[r] = c; } }
   // a stream that leaves a lake starts in it at its full width
-  const leaves = new Uint8Array(n); for (let c = 0; c < n; c++) { const r = rcv[c]; if (lake[c] >= 0 && live[r] && !leaves[r]) { leaves[r] = 1; main[r] = c; } }
+  const leaves = work(Uint8Array, n); for (let c = 0; c < n; c++) { const r = rcv[c]; if (lake[c] >= 0 && live[r] && !leaves[r]) { leaves[r] = 1; main[r] = c; } }
   // the courses are eased round their corners; the same rule everywhere, so that tiles agree
-  const NX = X.slice(), NZ = Z.slice();
+  const NX = copy(X), NZ = copy(Z);
   for (let it = 0; it < 4; it++) {
     for (const c of cells) { const r = rcv[c], d = main[c]; if (d < 0) continue; NX[c] = (X[d] + 2 * X[c] + X[r]) / 4; NZ[c] = (Z[d] + 2 * Z[c] + Z[r]) / 4; }
     X.set(NX); Z.set(NZ);
   }
   const gorge = gorges(s, X, Z, cells, main), crag = cliffs(s), { sway, unsway } = swaying(s, gorge, cells), wide = c => { const w = halfWidth(area[c]); return Math.min(w + gorge[c] * (1.3 + 2.5 * w), 9.5); };
   // the water's level: a little below the ground, and never rising on its way down; in a gorge it has cut deeper
-  const L = new Float32Array(n); for (let c = 0; c < n; c++) if (lake[c] >= 0) L[c] = LV(c);
+  const L = work(Float32Array, n); for (let c = 0; c < n; c++) if (lake[c] >= 0) L[c] = LV(c);
   for (const c of cells) L[c] = spline(h, N, clamp((X[c] - x0) / CELL, 2, N - 4), clamp((Z[c] - z0) / CELL, 2, N - 4)) - (area[c] < STREAM_A ? 0.12 : 0.3 + 0.18 * Math.min(3, halfWidth(area[c]))) - gorge[c] * (3.2 + 3.5 * smooth(-0.4, 0.5, gnoise(X[c] / 170, Z[c] / 170, 191)));
   for (let q = n - 1; q >= 0; q--) { const c = order[q]; if (!live[c]) continue; const r = rcv[c]; if (leaves[c]) { L[c] = LV(main[c]) - 0.03; if (live[r]) L[r] = Math.min(L[r], L[c] - 0.06); } if (live[r] && L[r] > L[c] - 0.02) L[r] = L[c] - 0.02; }
   for (let q = 0; q < n; q++) { const c = order[q]; if (!live[c]) continue; const r = rcv[c], f = sink[r] ? h[r] : live[r] || lake[r] >= 0 ? L[r] : -1e9; if (sink[r]) L[r] = h[r]; if (L[c] < f + 0.02) L[c] = f + 0.02; }
 
   const FL = falls(s, L, cells, main, live, gorge, wide);
   const inTile = (x, z) => x >= tx * TILE && x < (tx + 1) * TILE && z >= tz * TILE && z < (tz + 1) * TILE;
-  const segs = [], all = [], run_ = new Map(), springs = []; let now = -1; const world = new Map(); const P = [0, 0], put = (a, b) => { const k = a + ',' + b; let w = world.get(k); if (!w) world.set(k, w = unbend(a, b)); return w; };
+  let all = work(Float64Array, 1 << 20), end = 0; const run_ = new Map(), springs = []; let now = -1; const world = new Map(); const P = [0, 0], put = (a, b) => { const k = a + ',' + b; let w = world.get(k); if (!w) world.set(k, w = unbend(a, b)); return w; };
   const flatness = (x, z) => { spline(h, N, clamp((x - x0) / CELL, 2, N - 4), clamp((z - z0) / CELL, 2, N - 4), P); return 1 / (1 + 14 * Math.hypot(P[0], P[1]) / CELL); };
   const warp = (x, z) => { const f = 6.5 * flatness(x, z) + 0.8; return [x + f * gnoise(x / 23, z / 23, 160) + 0.35 * f * gnoise(x / 8, z / 8, 161), z + f * gnoise(x / 23, z / 23, 162) + 0.35 * f * gnoise(x / 8, z / 8, 163)]; };
   // in a gorge the stream winds with its valley, and within it from side to side, so that one bank stands high and then the other
@@ -382,7 +388,7 @@ function finish(s, tx, tz) {
         const past = F > 0.3 ? (t > 0.5 ? e - FL.run[c] * 0.4 : F && FL.past[c] < 900 ? 1e3 : 1e3) : FL.past[c] + e, H = F > 0.3 ? F : FL.last[c]; pool = smooth(-1, 4, past) * (1 - smooth(13, 30, past)) * smooth(0.7, 2.4, H); lip = 1 - smooth(1, 13, F > 0.3 ? Math.max(0, -e) + (t > 0.5 ? 1e3 : 0) : FL.next[c] - e);
       }
       l = Math.max(still ?? -1e9, Math.min(l, i ? pl : cap)); pool *= Math.max(g, 0.45); const hw = lerp(aw, bw, t) * (1 + 0.55 * pool - 0.3 * g * lip) * (1 + g * (0.36 * gnoise(w[0] / 41, w[1] / 41, 192) + 0.2 * gnoise(w[0] / 13, w[1] / 13, 193)));
-      if (i) { if (A >= STREAM_A) { const s = stem[now]; let a = run_.get(s); if (!a) run_.set(s, a = []); a.push(all.length); } all.push(px, pz, pl, pw, w[0], w[1], l, hw, 0, A, pg, g, pp, pool); }
+      if (i) { if (A >= STREAM_A) { const s = stem[now]; let a = run_.get(s); if (!a) run_.set(s, a = []); a.push(end); } if (end + SEG > all.length) { const b = work(Float64Array, all.length * 2); b.set(all); all = b; } const a = all, q = end; end += SEG; a[q] = px; a[q + 1] = pz; a[q + 2] = pl; a[q + 3] = pw; a[q + 4] = w[0]; a[q + 5] = w[1]; a[q + 6] = l; a[q + 7] = hw; a[q + 8] = 0; a[q + 9] = A; a[q + 10] = pg; a[q + 11] = g; a[q + 12] = pp; a[q + 13] = pool; }
       px = w[0]; pz = w[1]; pl = l; pw = hw; pg = g; pp = pool;
     }
     return pl;
@@ -391,12 +397,12 @@ function finish(s, tx, tz) {
   // is the shortest through the lake's own cells to one with the lake on every side
   const open = c => { for (let d = 0; d < 8; d++) if (lake[c + DX[d] + DZ[d] * N] !== lake[c]) return false; return true; };
   const toOpen = c => { const from = new Map([[c, -1]]), Q = [c]; let e = c; for (let q = 0; q < Q.length && q < 400; q++) { e = Q[q]; if (open(e)) break; for (let d = 0; d < 8; d++) { const b = e + DX[d] + DZ[d] * N; if (lake[b] === lake[c] && !from.has(b)) { from.set(b, e); Q.push(b); } } } const way = []; for (; e >= 0; e = from.get(e)) way.unshift(e); return way; };
-  const ends = new Float32Array(n).fill(1e9);
+  const ends = work(Float32Array, n).fill(1e9);
   // which stream each cell belongs to, named for the highest cell of it, and for each stream that runs into another the cell where it does
-  const stem = new Int32Array(n).fill(-1), joins = new Map(); for (let q = cells.length - 1; q >= 0; q--) { const c = cells[q], r = rcv[c]; if (stem[c] < 0) stem[c] = c; if (live[r]) { if (main[r] === c) stem[r] = stem[c]; else joins.set(stem[c], r); } }
+  const stem = work(Int32Array, n).fill(-1), joins = new Map(); for (let q = cells.length - 1; q >= 0; q--) { const c = cells[q], r = rcv[c]; if (stem[c] < 0) stem[c] = c; if (live[r]) { if (main[r] === c) stem[r] = stem[c]; else joins.set(stem[c], r); } }
   for (let q = cells.length - 1; q >= 0; q--) {               // from the sources down
     const c = now = cells[q], r = rcv[c], d = main[c], hc = wide(c), hr = sink[r] ? hc * 1.15 : live[r] ? wide(r) : halfWidth(area[r]), gc = gorge[c], gr = (gc + gorge[r]) / 2;
-    const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = all.length;
+    const source = area[c] >= STREAM_A && !leaves[c] && (d < 0 || area[d] < STREAM_A), n0 = end;
     let bx = (X[c] + X[r]) / 2, bz = (Z[c] + Z[r]) / 2, bl = (FL.go[c] + FL.come[r]) / 2, bw = (hc + hr) / 2;
     if (sink[r] || !live[r]) { bx = X[r]; bz = Z[r]; bl = L[r] || FL.go[c]; }
     if (d < 0) ends[c] = curve(X[c], Z[c], L[c], source ? 0.05 : hc * 0.4, (X[c] + bx) / 2, (Z[c] + bz) / 2, bx, bz, bl, hc, area[c], 3, lake[r] >= 0 ? LV(r) : undefined);
@@ -405,7 +411,7 @@ function finish(s, tx, tz) {
     if (area[c] >= STREAM_A && !sink[r] && lake[r] >= 0) reach(toOpen(r), bx, bz, LV(r), bw, false);
     if (area[c] >= STREAM_A && leaves[c]) { const m = main[c], x = (X[c] + X[m]) / 2, z = (Z[c] + Z[m]) / 2; reach([c, ...toOpen(m)], x, z, LV(m) - 0.015, hc, true); }
     // a stream rises as a trickle; the place is kept, so that rocks and plants can be set about it
-    if (source && all.length > n0 && inTile((all[n0] + all[n0 + 4]) / 2, (all[n0 + 1] + all[n0 + 5]) / 2)) { const l = Math.hypot(all[n0 + 4] - all[n0], all[n0 + 5] - all[n0 + 1]) + 1e-6; if (all[n0 + 3] < 0.2) springs.push(all[n0], all[n0 + 1], all[n0 + 2], (all[n0 + 4] - all[n0]) / l, (all[n0 + 5] - all[n0 + 1]) / l); }
+    if (source && end > n0 && inTile((all[n0] + all[n0 + 4]) / 2, (all[n0 + 1] + all[n0 + 5]) / 2)) { const l = Math.hypot(all[n0 + 4] - all[n0], all[n0 + 5] - all[n0 + 1]) + 1e-6; if (all[n0 + 3] < 0.2) springs.push(all[n0], all[n0 + 1], all[n0 + 2], (all[n0 + 4] - all[n0]) / l, (all[n0 + 5] - all[n0 + 1]) / l); }
     if (live[r] && main[r] !== c) {                       // a tributary runs on from the middle of its last cell into the main stream's curve
       const rr = rcv[r], m = main[r], jx = (X[m] + 6 * X[r] + X[rr]) / 8, jz = (Z[m] + 6 * Z[r] + Z[rr]) / 8;
       curve(bx, bz, bl, hc, (bx + jx) / 2, (bz + jz) / 2, jx, jz, FL.go[r], hc, area[c], 2, undefined, gr, (gorge[m] + 2 * gorge[r] + gorge[rr]) / 4, ends[c]);
@@ -422,22 +428,24 @@ function finish(s, tx, tz) {
       if (near < hw + 0.3 + clamp(0.2 * (l - to), 0, 1.4)) low = Math.min(low, to); all[q + 6] = Math.min(l, low); const is = near < -0.3 * hw - 0.3; if (is && was) within.add(q); was = is;
     }
   }
-  for (let q = 0; q < all.length; q += SEG) if (!within.has(q) && inTile((all[q] + all[q + 4]) / 2, (all[q + 1] + all[q + 5]) / 2)) for (let e = 0; e < SEG; e++) segs.push(all[q + e]);
+  let ours = 0; for (let q = 0; q < end; q += SEG) if (!within.has(q) && inTile((all[q] + all[q + 4]) / 2, (all[q + 1] + all[q + 5]) / 2)) { all.copyWithin(ours, q, q + SEG); ours += SEG; }   // those of this tile are moved up to the front
 
   // the large rivers
+  const large = [];
   const k0 = Math.floor((tz * TILE - 2600) / RS), k1 = Math.ceil(((tz + 1) * TILE + 2600) / RS), T0 = Math.floor((tx * TILE - 400) / 7) * 7;
   for (let k = k0; k <= k1; k++) for (let t = T0; t < (tx + 1) * TILE + 400; t += 7) {
     const a = put(...riverAt(k, t)), b = put(...riverAt(k, t + 7)); if (!inTile((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) continue;
     const p = put(...riverAt(k, t - 14)), q = put(...riverAt(k, t + 21)), ux = a[0] - p[0], uz = a[1] - p[1], vx = q[0] - b[0], vz = q[1] - b[1];
     const bend = clamp((ux * vz - uz * vx) / (Math.hypot(ux, uz) * Math.hypot(vx, vz) + 1e-6) * 1.9, -1, 1);
-    segs.push(a[0], a[1], baseLevel(t), riverHalfWidth(k, t), b[0], b[1], baseLevel(t + 7), riverHalfWidth(k, t + 7), bend, 9e7, 0, 0, 0, 0);
+    large.push(a[0], a[1], baseLevel(t), riverHalfWidth(k, t), b[0], b[1], baseLevel(t + 7), riverHalfWidth(k, t + 7), bend, 9e7, 0, 0, 0, 0);
   }
 
+  const segs = new Float64Array(ours + large.length); segs.set(all.subarray(0, ours)); segs.set(large, ours);
   const G = new Float32Array(GN * GN), W = new Float32Array(GN * GN), o = APRON / CELL - MARGIN;
   // wetness: the area drained against the slope
   const wetAt = c => { const gx = (h[c + 1] - h[c - 1]) / 32, gz = (h[c + N] - h[c - N]) / 32; return clamp((Math.log(area[c] / CELL / (Math.hypot(gx, gz) + 0.02)) - 4.5) / 8, 0, 1); };
   // the cliffs stand back from the streams and the paths
-  const way = makePaths(s, tx, tz, live, gorge, crag, (x, z) => unbend(...sway(x, z))), off = new Float32Array(GN * GN).fill(1), C = new Uint8Array(GN * GN);
+  const way = makePaths(s, tx, tz, live, gorge, crag, (x, z) => unbend(...sway(x, z))), off = work(Float32Array, GN * GN).fill(1), C = new Uint8Array(GN * GN);
   const clear = (x, z, a, b) => { const u = (x - TAB.x) / CELL, v = (z - TAB.z) / CELL, r = Math.ceil(b / CELL); for (let q = Math.max(0, Math.ceil(v - r)); q <= Math.min(GN - 1, v + r); q++) for (let p = Math.max(0, Math.ceil(u - r)); p <= Math.min(GN - 1, u + r); p++) { const k = q * GN + p, d = smooth(a, b, Math.hypot(p - u, q - v) * CELL); if (d < off[k]) off[k] = d; } };
   for (const c of cells) if (area[c] >= STREAM_A) { const w = unbend(...wind(X[c], Z[c], gorge[c])); clear(w[0], w[1], 15 + 4 * wide(c), 44 + 4 * wide(c)); }
   for (let q = 0; q < way.length; q += PSEG) clear(way[q], way[q + 1], 13, 34);
@@ -449,7 +457,7 @@ function finish(s, tx, tz) {
     C[g] = Math.round(255 * off[g] * ((crag[c] * (1 - p) + crag[c + 1] * p) * (1 - q) + (crag[c + N] * (1 - p) + crag[c + N + 1] * p) * q));
     if (K) { let best = 5; for (let m = -5; m <= 5; m++) for (let l = -5; l <= 5; l++) { const e = c + l + m * N; if (lake[e] < 0) continue; const d = Math.max(0, Math.hypot(l - p, m - q) - 0.6); if (d < best) { best = d; K[g] = LV(e); } } E[g] = 1 - best / 5; C[g] *= 1 - smooth(0, 0.3, E[g]); }
   }
-  return { tx, tz, lakes: K, shore: E, isles: K && islands(E, K, TAB.x, TAB.z, segs), h: G, wet: W, crag: C, segs: new Float64Array(segs), springs: new Float64Array(springs), paths: new Float64Array(way) };
+  return { tx, tz, lakes: K, shore: E, isles: K && islands(E, K, TAB.x, TAB.z, segs), h: G, wet: W, crag: C, segs, springs: new Float64Array(springs), paths: new Float64Array(way) };
 }
 
 /* ---------- paths ----------
@@ -478,12 +486,12 @@ function wants(i, j, l) {                                 // whether point (i, j
 }
 export const linked = (i, j, e) => !overRiver(i, j, e) && (planned(i, j, e) || wants(i, j, [i, j, e]) || wants(i + LINK[e][0], j + LINK[e][1], [i, j, e]));
 function makePaths(s, tx, tz, live, gorge, crag, unbend) {
-  const { N, h, x0, z0, area, sink } = s, out = [], n = N * N, cost = new Float32Array(n).fill(1e9), from = new Int32Array(n), seen = new Uint8Array(n), heap = new Heap(n * 6), touched = [];
+  const { N, h, x0, z0, area, sink } = s, out = [], n = N * N, cost = work(Float32Array, n).fill(1e9), from = work(Int32Array, n), seen = work(Uint8Array, n), heap = new Heap(n * 6), touched = [];
   const i0 = Math.floor(tx * TILE / PS) - 1, i1 = Math.ceil((tx + 1) * TILE / PS), j0 = Math.floor(tz * TILE / PS) - 1, j1 = Math.ceil((tz + 1) * TILE / PS);
   const cellOf = p => Math.round((p[1] - z0) / CELL) * N + Math.round((p[0] - x0) / CELL);
   const wetAt = c => { if (sink[c] || s.lake[c] >= 0) return 3; for (let d = 0; d < 8; d++) { const b = c + DX[d] + DZ[d] * N; if (sink[b] || s.lake[b] >= 0) return 3; } return 0; };
   // what it costs to enter a cell: whether it is wet, by how much its slope and its noise multiply the way, and what a cliff or a stream adds
-  const known = new Uint8Array(n), M1 = new Float32Array(n), M2 = new Float32Array(n), add = new Float32Array(n);
+  const known = work(Uint8Array, n), M1 = work(Float32Array, n), M2 = work(Float32Array, n), add = work(Float32Array, n);
   const look = q => { if (wetAt(q)) return known[q] = 2; M1[q] = 1 + (Math.abs(h[q + 1] - h[q - 1]) + Math.abs(h[q + N] - h[q - N])) / CELL * 0.5; add[q] = 12 * crag[q] + (live[q] ? area[q] > STREAM_A ? 5 + 9 * Math.min(2, area[q] / 2e6) + 40 * gorge[q] : 0.8 : 0); M2[q] = 1 + 0.7 * gnoise(q % N / 5 + x0 / 80, ((q / N) | 0) / 5 + z0 / 80, 175); return known[q] = 1; };   /* round a cliff, and over a gorge only where there is no other way */
   const dry = c => { const ci = c % N, cj = (c / N) | 0; for (let r = 1; r < 40; r++) { let best = -1, bd = 1e9; for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { if (Math.max(Math.abs(u), Math.abs(v)) !== r) continue; const q = c + u + v * N, d = u * u + v * v; if (ci + u < 3 || cj + v < 3 || ci + u > N - 4 || cj + v > N - 4) continue; if (d < bd && !wetAt(q)) { bd = d; best = q; } } if (best >= 0) return best; } return -1; };
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let e = 0; e < 3; e++) {

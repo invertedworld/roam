@@ -1,6 +1,6 @@
 /* Flowers, ferns, bracken, heather, rushes, stones and fallen wood, drawn within about 85 m of the eye. */
 import * as THREE from 'three';
-import { U, LIGHT, WIND, DITHER, material } from './gfx.js';
+import { U, LIGHT, WIND, DITHER, material, handOver } from './gfx.js';
 import { Sheet, leaf, pinnate, hsl, SHAPE } from './atlas.js';
 import { SURF, rock } from './trees.js';
 import { rng, clamp } from './util.js';
@@ -103,7 +103,7 @@ const WEED = new Set(['crowfoot', 'ribbon', 'starwort', 'milfoil']);   // what g
 export class Plants {
   constructor(scene, shadowScene, pool) {
     const S = sheet(), M = models(S), tex = { value: S.texture() }; this.sea = Object.fromEntries(PLANTS.map(n => [n, { uSea: { value: new THREE.Vector4(1, 1, 0, LOW[n] || 0) }, uSeaCol: { value: new THREE.Vector3(...(BROWN[n] || DEAD)) } }])); this.pool = pool; this.tiles = new Map(); this.ox = this.oz = 0; this.R = 88;
-    this.clock = { value: 0 }; this.lift = { value: 1 }; this.gen = 0; const near = blooms(), set = (n, m, cap, reach, thin) => { const g = new THREE.InstancedBufferGeometry(); for (const k in m.attributes) g.setAttribute(k, m.attributes[k]); if (m.index) g.setIndex(m.index); const solid = n === 'stone' || n === 'cobble' || n === 'log'; g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage)); for (const a of ['iA', 'iB']) g.setAttribute(a, new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
+    this.clock = { value: 0 }; this.lift = { value: 1 }; this.gen = 0; const near = blooms(), set = (n, m, cap, reach, thin) => { handOver(m); const g = new THREE.InstancedBufferGeometry(); g.boundingSphere = m.boundingSphere; for (const k in m.attributes) g.setAttribute(k, m.attributes[k]); if (m.index) g.setIndex(m.index); const solid = n === 'stone' || n === 'cobble' || n === 'log'; g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage)); for (const a of ['iA', 'iB']) g.setAttribute(a, new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
       const mat = material({ vs: VS, fs: FS, side: solid ? THREE.FrontSide : THREE.DoubleSide, a2c: !solid, uniforms: { uLeaf: tex, uReach: { value: reach }, uThin: { value: new THREE.Vector2(22, thin || 1) }, uLift: this.lift, uSolid: { value: solid ? 1 : 0 }, uFloat: { value: n === 'lily' ? 1 : 0 }, uWeed: { value: WEED.has(n) ? 1 : 0 }, uClock: this.clock, ...this.sea[n] } }), a = new THREE.Mesh(g, mat.main), b = new THREE.Mesh(g, mat.shadow); a.frustumCulled = b.frustumCulled = false; b.userData.cascade = c => c === 0 && g.instanceCount > 0 && n !== 'cobble'; scene.add(a); shadowScene.add(b); return { g, a, cap, reach, thin: thin || 1, n: 0 }; };
     this.sets = PLANTS.map(n => { const s = set(n, near[n] ? near[n][1] : M[n], n === 'bluebell' || n === 'heather' || n === 'bracken' || n === 'buttercup' ? 9000 : 3500, { cobble: 34, clover: 50, bluebell: 80, bilberry: 60 }[n] || 85, THIN[n]); if (near[n]) s.near = set(n, near[n][0], 700, 85); return s; }); this.all = this.sets.flatMap(s => s.near ? [s, s.near] : [s]);
     this.last = new THREE.Vector3(1e9, 0, 0); this.solid = []; this.beds = [];

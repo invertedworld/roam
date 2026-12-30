@@ -8,7 +8,7 @@ It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages 
 
 - A browser that supports WebGL 2, such as a current version of Chrome, Edge, Firefox or Safari, with hardware acceleration turned on.
 - A separate graphics card, or an Apple M-series processor, for the full resolution and detail. Graphics built into the processor, and phones, run at a lower resolution and level of detail.
-- A processor with four or more cores is recommended. The landscape is generated in worker threads, two fewer than the number of cores, with no fewer than two and no more than ten.
+- A processor with four or more cores is recommended. The landscape is generated in worker threads, two fewer than the number of cores, with no fewer than two and no more than ten; on phones and tablets there are always two, to keep within the memory that their browsers allow a page.
 
 At the start Roam reads the name of the graphics processor, where the browser reveals it. On built-in graphics it begins at a lower resolution, ground detail and shadow resolution; where the browser draws in software it begins lower still. On the first visit to such a machine a message reports the change. While Roam runs, the resolution is lowered whenever the frame rate falls below 38 frames a second, and the ground detail after it if the rate falls below 30. Both may be set by hand on the Graphics tab of the settings panel (H), together with anti-aliasing, the shadow quality, grass density, draw distance, water quality, ambient occlusion, glow, and mist and light shafts. An overlay of the frame rate and memory in use, as two graphs, is shown with O and may be dragged anywhere in the window.
 
