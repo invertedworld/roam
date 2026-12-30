@@ -1,6 +1,6 @@
 /* The ground's pieces, from 32 m to 4 km across, fine near the eye and coarse far off, and the grass that stands on them. */
 import * as THREE from 'three';
-import { U, LIGHT, TRI, WIND, GRASSCOL, SEASON, material } from './gfx.js';
+import { U, LIGHT, TRI, WIND, GRASSCOL, SEASON, BORES, material } from './gfx.js';
 import { Q, VERTS } from './landscape.js';
 
 const MIN = 32, LEVELS = 8, REACH = 2.7;                  // piece sizes 32 << level; a piece is split within REACH of its size
@@ -16,10 +16,12 @@ attribute vec2 grid,y; attribute vec4 slope,m1,m2; uniform vec4 uPiece; uniform 
 void main(){ vec2 p=uPiece.xy+grid*uPiece.z; float h=y.x, d=distance(vec3(p.x,h,p.y),uEye), r=uPiece.w, k=clamp((d-r*.62)/(r*.3),0.,1.); h=mix(h,y.y,k); vec2 s=mix(slope.xy,slope.zw,k);
   vW=vec3(p.x,h,p.y); vN=vec3(s.x,sqrt(max(0.,1.-dot(s,s))),s.y); vA=m1; vB=m2; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`;
 const FS = /* glsl */`
+varying vec3 vW;
+` + BORES + /* glsl */`
 #ifdef DEPTH
-void main(){ gl_FragColor=vec4(1.); }
+void main(){ bored(vW); gl_FragColor=vec4(1.); }
 #else
-varying vec3 vW,vN; varying vec4 vA,vB;
+varying vec3 vN; varying vec4 vA,vB;
 ` + LIGHT + TRI + GRASSCOL + /* glsl */`
 uniform float uRunoff,uDry,uLevel;
 // The noise sheet laid at s metres without its repeats being seen: it is shifted by another amount in each of many irregular
@@ -35,7 +37,7 @@ vec3 leafTone(float r,float old){ vec3 c=r<.3?vec3(.33,.15,.045):r<.55?vec3(.42,
 void leaf(inout vec3 c,inout vec2 b,vec2 q,float old,float k){ vec4 s=stones(q); float a=s.y*6.2832; mat2 R=mat2(cos(a),sin(a),-sin(a),cos(a)); vec2 u=R*s.zw, sh=R*(s.zw+vec2(.07,.09));
   float L=.38+.12*fract(s.y*5.7), W=L*(.36+.2*fract(s.y*3.1)), x=u.x/L, wy=W*pow(max(1.-x*x,0.),.75), m=smoothstep(.02,-.02,abs(u.y)-wy)*step(abs(x),1.), xs=sh.x/L, ms=smoothstep(.06,-.04,abs(sh.y)-W*pow(max(1.-xs*xs,0.),.75))*step(abs(xs),1.);
   c*=1.-.45*ms*(1.-m)*k; vec3 t=leafTone(fract(s.y*31.7),old)*(.82+.3*smoothstep(0.,wy+.001,wy-abs(u.y)))*(1.-.35*smoothstep(.012,0.,abs(u.y))*step(abs(x),.9)); c=mix(c,t,m*k); b+=m*k*(R*vec2(0.,-u.y)*1.6+R*vec2(-x*.5,0.)); }
-void main(){
+void main(){ bored(vW);
   vec2 p=vW.xz; float D=distance(vW,uCam); vec3 N=normalize(vN), V=normalize(uCam-vW); float near=1.-smoothstep(25.,70.,D), mid=1.-smoothstep(150.,500.,D);
   vec4 n1=loose(p,128.), n2=loose(mat2(.6,.8,-.8,.6)*p,16.3), n3=texture2D(uNoise,p/2.+.7); float fine=mix(.5,n3.b,near), e2=(n2.r-.5);
   vec3 face=normalize(cross(dFdx(vW),dFdy(vW))); face*=sign(face.y+1e-5);

@@ -1,6 +1,6 @@
 # Roam
 
-Roam is an endless landscape of the English countryside that runs in a web browser. Meadow, woodland, moor, mountain, rivers and lakes are generated from a seed, and the same seed always produces the same world. There are no buildings or other signs of habitation.
+Roam is an endless landscape of the English countryside that runs in a web browser. Meadow, woodland, moor, mountain, rivers and lakes are generated from a seed, and the same seed always produces the same world. There are no buildings or other signs of habitation, except for the steam railway that may be added by a parameter in the address (see Railway below).
 
 It may be played at <https://invertedworld.github.io/roam/>, which GitHub Pages serves from this repository.
 
@@ -43,12 +43,40 @@ There is no build step. Any static web server may be used:
 | `js/birds.js`, `js/ducks.js`, `js/insects.js` | Birds, ducks and insects |
 | `js/sound.js`, `sounds/` | Sound, and the recordings it plays |
 | `js/share.js`, `js/travel.js`, `photo/` | Sharing, travel to a photographed place, the camera, the gallery and the Art Studio |
-| `js/gfx.js`, `js/pool.js`, `js/main.js` | Shared shading and shadows, worker threads, controls, the walk along the paths and the frame |
+| `js/gfx.js`, `js/passes.js`, `js/pool.js`, `js/main.js` | Shared shading and shadows, the finishing of the picture, worker threads, controls, the walk along the paths and the frame |
 | `js/gpu.js` | Detection of the graphics processor and the settings Roam starts with |
+| `js/rail/` | The railway: the survey of the line, the track and its structures, the train, its steam, its controls and its sounds |
 
 ## Ducks
 
 Two British species are modelled: mallard and tufted duck, each with its drake, its female and its ducklings. Tufted ducks are found on lakes only. The proportions and plumage follow photographs and published descriptions. The ducks glide on the water and have no other behaviour.
+
+## Railway
+
+A steam railway is added to the landscape when the parameter `railway` is present in the address, for example `https://invertedworld.github.io/roam/?railway`. Without the parameter the landscape is unchanged, and neither the train nor its recordings are loaded.
+
+A line of double track follows each principal valley without end. It has no stations, points or sidings. The route is surveyed on the land as it lies, with curves of a radius of about 500 m or more and gradients no steeper than about 1 in 68. Cuttings, embankments, viaducts and tunnels are provided where the land requires them. The signals are semaphores of the lower-quadrant pattern of the Great Western Railway. A signal shows clear as the train approaches and returns to danger when the locomotive has passed.
+
+The train consists of a 4-6-0 tender locomotive after the practice of the Great Western Railway, four corridor carriages, of which the second is First class, and a guard's van. The motion, the wheels and the exhaust are driven by the distance travelled, with four beats of the exhaust to each turn of the driving wheels.
+
+### Views
+
+The view is selected on the bar at the foot of the window, or with the keys 2 to 6.
+
+- **Passenger** (2) places the eye within the train, at first in a window seat of a First class compartment. The passenger may stand, walk through the compartments and corridors, and pass through the gangways as far as the guard's van. Doors open for a person who approaches them and close afterwards.
+- **Front** (3) looks along the line from the front of the locomotive.
+- **Chase** (4) follows the locomotive from outside. The mouse turns the view about it, and the wheel sets the distance. This is the view at the start.
+- **Trackside** (5) stands beside the line, follows the train as it passes, and then moves to another place ahead of it.
+- **On foot** (6) sets the walker down beside the line. The walker may cross the viaducts and pass through the tunnels. When the train has gone well past, it is brought round to approach again.
+
+### Controls
+
+- **Slower** and **Faster** (comma and full stop) set the speed at which the train is to run, in steps of 10 mph from 0 to 80 mph. The train takes some time to reach it. The default is 30 mph.
+- **Whistle** (X) sounds the whistle. Shift X sounds a short one.
+- **Stand** and **Sit** (Z) leave the seat, or take the nearest one.
+- Y selects the next view, and Shift Y the previous one.
+
+On a controller, the left bumper selects the next view. Aboard the train, the triggers set the speed, A sounds the whistle, and B stands or sits.
 
 ## Address parameters
 
@@ -60,14 +88,15 @@ Two British species are modelled: mallard and tufted duck, each with its drake, 
 | `wx` | Weather |
 | `season` | Season: spring, summer, autumn or winter |
 | `s` | A shared scene, as produced by the sharing panel |
+| `railway` | Adds the steam railway. No value is required |
 
 ## Sounds
 
-`tools/sounds.mjs` generates the recordings with the ElevenLabs sound generation service. An ElevenLabs API key is required, and each recording uses credits.
+`tools/sounds.mjs` generates the recordings with the ElevenLabs sound generation service. An ElevenLabs API key is required, and each recording uses credits. The recordings of the railway, whose names begin with `rail-`, are listed in `sounds/railway.json` and are fetched only when the railway is present.
 
 ## Tests
 
-The scripts in `tests/` run the page in headless Chrome. `shot.mjs` takes pictures, `play.mjs` walks through the world, `photo.mjs` exercises the camera, gallery and sharing, `keys.mjs` the keyboard, `flicker.mjs` compares consecutive frames, `overhang.mjs` measures how far trees hang over the woodland paths, and `isles.mjs` checks the islands of the lakes.
+The scripts in `tests/` run the page in headless Chrome. `shot.mjs` takes pictures, `play.mjs` walks through the world, `photo.mjs` exercises the camera, gallery and sharing, `keys.mjs` the keyboard, `flicker.mjs` compares consecutive frames, `overhang.mjs` measures how far trees hang over the woodland paths, and `isles.mjs` checks the islands of the lakes. `rail.mjs` surveys lines of railway and checks them against the land, and `ride.mjs` rides the train in each view, walks through it and measures its sound. `bench.mjs` serves a test bench, on which each part of the railway may be examined by itself.
 
 ## Credits
 

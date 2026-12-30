@@ -1,4 +1,6 @@
 // Random numbers and noise shared by the page and the workers. Nothing here depends on three.js.
+// whether the page was opened with the railway: ?railway in the address
+export const RAILWAY = typeof document !== 'undefined' && /[?&]railway(&|$|=(?!0))/.test(location.search);
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

@@ -3,7 +3,8 @@
      node tools/sounds.mjs robin-2 rain    makes those again
    Only what is made is levelled and entered in sounds.json; the rest of the page's sounds are left as they are.
    The key is read from ELEVENLABS_API_KEY, or from the login keychain under the service elevenlabs-api.
-   The originals are kept in sounds/raw (not used by the page); the levelled files and sounds.json are written to sounds. */
+   The originals are kept in sounds/raw (not used by the page); the levelled files and sounds.json are written to sounds.
+   Those of the railway, whose names begin with rail-, are entered in railway.json instead, which the page reads only when it has the railway. */
 import { execFileSync } from 'node:child_process'; import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 const root = new URL('../sounds/', import.meta.url).pathname, raw = root + 'raw/'; mkdirSync(raw, { recursive: true });
 const FR = ', close clear field recording of a wild bird, natural, quiet background, no music, no people, no other birds', A = ', natural field recording, steady and even, no birds, no voices, no music, no traffic';
@@ -34,6 +35,22 @@ const LIST = {
   'step-earth': ['steps', 10, 1, 'One person walking slowly along a soft earth footpath across a field, soft-soled shoes on packed soil with a little loose grit, each muffled soft thud clearly separate, quiet and low, no hard surface, no stone, no tapping heels, close recording, no voices, no music'], 'step-gravel': ['steps', 10, 1, 'One person walking slowly on loose river gravel and pebbles in boots, each footstep clearly separate, close recording, no voices, no music'],
   'step-mud': ['steps', 10, 1, 'One person walking slowly in wet mud and soaked grass in boots, each squelching footstep clearly separate, close recording, no voices, no music'], 'step-water': ['steps', 10, 1, 'One person wading slowly through a shallow stream, each splashing step clearly separate, close recording, no voices, no music'],
 };
+const T = ', close clear recording, no music, no voices, no birds';
+Object.assign(LIST, {
+  'rail-chuff': ['steps', 12, 2, 'Steam locomotive starting very slowly, a few heavy separate exhaust chuffs from the chimney with a full second of near silence between them, each a short deep powerful blast of steam, no whistle, no wheels' + T],
+  'rail-simmer': ['loop', 20, 1, 'Large steam locomotive standing still, soft steady hiss of steam and quiet simmering of the boiler, faint draught of the fire, no whistle, no chuffing, no movement' + T],
+  'rail-whistle': ['call', 5, 3, 'British Great Western Railway steam locomotive whistle, one long clear high steady note on a brass whistle, heard outdoors with open country echo, no chuffing' + T],
+  'rail-pip': ['call', 2, 2, 'British Great Western Railway steam locomotive whistle, one very short sharp high pip on a brass whistle, outdoors, no chuffing' + T],
+  'rail-inside': ['loop', 24, 1, 'Inside a 1930s wooden railway carriage compartment travelling at speed, deep soft steady rumble of wheels on steel rail and gentle creaking of woodwork, windows closed, no clicking of rail joints, no engine, no announcements' + T],
+  'rail-roll': ['loop', 20, 1, 'Heavy railway carriages rolling steadily along steel rails, heard from beside the line, continuous deep metallic rumble and hum of wheels, no engine, no whistle, no rail joints' + T],
+  'rail-clack': ['steps', 12, 2, 'Railway carriage wheels passing slowly over rail joints heard from inside the carriage, separate single solid clacks with a full second between them, dull heavy metallic knock, no engine, no whistle' + T],
+  'rail-blow': ['loop', 16, 1, 'Safety valves of a steam locomotive blowing off, continuous loud powerful roar of escaping steam, no whistle, no chuffing' + T],
+  'rail-cocks': ['loop', 10, 1, 'Steam locomotive cylinder drain cocks open, continuous loud wet hissing jet of steam near the ground, no whistle, no chuffing' + T],
+  'rail-brake': ['call', 7, 2, 'Old steam train coming to a halt, cast iron brake blocks grinding and squealing softly on the wheels, then a last groan and stillness, no whistle, no chuffing' + T],
+  'rail-door': ['call', 2, 2, 'Sliding wooden door of an old railway carriage compartment rolling open on its track and stopping with a soft knock' + T],
+  'rail-step': ['steps', 10, 1, 'One person walking slowly along the carpeted wooden floor of an old railway carriage, each soft dull footstep clearly separate' + T],
+  'rail-bore': ['loop', 16, 1, 'Inside a railway carriage passing through a long brick tunnel, enclosed booming low roar and rush of air, windows closed, no whistle, no engine' + T],
+});
 // how the later takes of a song differ from the first, so that they are not the same phrase again
 const VARY = {
   blackbird: ['', '', '', ', a slow low opening phrase of three fluted notes', ', two short phrases with a long pause between them', ', a rising phrase that ends in a high squeaky twitter', ', a lazy descending phrase, relaxed evening song', ', a quick bright phrase with a yodelling turn in the middle', ', a phrase of repeated double notes, then a soft warble', ', distant and echoing at dusk in a wood, one long mellow phrase'],
@@ -42,7 +59,8 @@ const VARY = {
   greattit: ['', '', ', slower and lower two-note see-saw', ', quick high tea-cher tea-cher', ', three-note variant tea-tea-cher', ', a few scolding churrs then two-note song'],
   chiffchaff: ['', '', ', slow uneven rhythm', ', faster and further off in tall trees', ', with soft trrt notes between the phrases'],
   woodpigeon: ['', '', ', deep and close, two rounds', ', far off across a wood'], lark: ['', '', '', ', with many repeated short trills', ', high and distant, with mimicry and buzzing trills'],
-  curlew: ['', '', ', only a few slow cur-lee calls, lonely and far off']
+  curlew: ['', '', ', only a few slow cur-lee calls, lonely and far off'],
+  'rail-whistle': ['', ', two notes, a short one and then a long one', ', a long note that falls a little in pitch as it ends'], 'rail-chuff': ['', ', softer and hollower'], 'rail-clack': ['', ', in close pairs, clickety-clack']
 };
 let key = process.env.ELEVENLABS_API_KEY; const again = new Set(process.argv.slice(2)); let spent = 0;
 async function make(name, [kind, secs, , words]) {
@@ -54,13 +72,13 @@ async function make(name, [kind, secs, , words]) {
 const jobs = []; for (const [n, d] of Object.entries(LIST)) for (let i = 1; i <= d[2]; i++) { const name = d[0] === 'call' || d[2] > 1 ? `${n}-${i}` : n; jobs.push([name, n, d]); }
 const todo = jobs.filter(([name, n]) => again.has(name) || again.has(n) || !existsSync(raw + name + '.mp3')), fresh = new Set(todo.map(j => j[0])); await Promise.all([0, 1, 2, 3].map(async () => { for (let j; (j = todo.shift());) await make(j[0], j[2]); }));
 // levelling: loops to one loudness, calls and steps trimmed of silence and brought to one peak
-const SR = 44100, man = existsSync(root + 'sounds.json') ? JSON.parse(readFileSync(root + 'sounds.json')) : {}; for (const [name, n, [kind]] of jobs) {
-  if (!fresh.has(name)) continue;
-  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', raw + name + '.mp3', '-af', kind === 'loop' ? 'highpass=f=30' : n === 'thunder' || n === 'rumble' ? 'highpass=f=22' : kind === 'call' ? 'highpass=f=180' : 'highpass=f=50', '-f', 'f32le', '-ac', '2', '-ar', SR, '-'], { maxBuffer: 1 << 28 }), x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), N = x.length / 2, H = 441, M = Math.floor(N / H), e = new Float32Array(M); let peak = 0, sq = 0;
+const SR = 44100, read = f => existsSync(root + f) ? JSON.parse(readFileSync(root + f)) : {}, wild = read('sounds.json'), rail = read('railway.json'); for (const [name, n, [kind]] of jobs) {
+  if (!fresh.has(name)) continue; const man = n.startsWith('rail-') ? rail : wild;
+  const b = execFileSync('ffmpeg', ['-v', 'error', '-i', raw + name + '.mp3', '-af', kind === 'loop' ? 'highpass=f=30' : n === 'thunder' || n === 'rumble' ? 'highpass=f=22' : n.startsWith('rail-') ? 'highpass=f=32' : kind === 'call' ? 'highpass=f=180' : 'highpass=f=50', '-f', 'f32le', '-ac', '2', '-ar', SR, '-'], { maxBuffer: 1 << 28 }), x = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), N = x.length / 2, H = 441, M = Math.floor(N / H), e = new Float32Array(M); let peak = 0, sq = 0;
   for (let i = 0; i < M; i++) { let s = 0; for (let q = i * H * 2; q < (i + 1) * H * 2; q++) { s += x[q] * x[q]; peak = Math.max(peak, Math.abs(x[q])); } e[i] = Math.sqrt(s / H / 2); sq += s; } const top = Math.max(...e), rms = Math.sqrt(sq / x.length); let a = 0, z = M, g = kind === 'loop' ? Math.min(0.1 / rms, 0.95 / peak) : 0.8 / peak; const o = { kind };
   if (kind === 'call') { while (a < M && e[a] < top * 0.03) a++; while (z > a && e[z - 1] < top * 0.012) z--; a = Math.max(0, a - 3); z = Math.min(M, z + 8); }
   if (kind === 'steps') { const on = []; const s = e.map((_, i) => { let m = 0; for (let k = -4; k <= 4; k++) m += e[i + k] || 0; return m / 9; }), mx = Math.max(...s); for (let i = 5; i < M - 40; i++) { let best = true; for (let k = -22; k <= 22; k++) if ((s[i + k] || 0) > s[i]) best = false; if (best && s[i] > mx * 0.22) { let q = i; while (q > i - 18 && q > 0 && s[q] > s[i] * 0.22) q--; on.push(+(q / 100).toFixed(2)); } } o.at = on.filter((v, i) => !i || v - on[i - 1] > 0.3); }
   const y = new Float32Array(x.subarray(a * H * 2, z * H * 2)); const L = y.length / 2, fade = kind === 'loop' ? 0 : 700; for (let i = 0; i < L; i++) { const f = fade ? Math.min(1, i / 200, (L - i) / (fade * 4)) : 1; y[i * 2] *= g * f; y[i * 2 + 1] *= g * f; }
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ac', '2', '-ar', SR, '-i', '-', '-c:a', 'libmp3lame', '-b:a', kind === 'loop' ? '128k' : '112k', root + name + '.mp3'], { input: Buffer.from(y.buffer) }); o.s = +(L / SR).toFixed(2); const list = (man[n] ||= { kind, files: [] }).files, was = list.findIndex(f => f.f === name), put = { f: name, s: o.s, ...(o.at ? { at: o.at } : {}) }; if (was < 0) list.push(put); else list[was] = put;
 }
-writeFileSync(root + 'sounds.json', JSON.stringify(man, null, 1)); console.log('credits spent', spent); for (const n in man) console.log(n.padEnd(12), man[n].files.map(f => f.s + (f.at ? ' steps ' + f.at.join(' ') : '')).join(' | '));
+writeFileSync(root + 'sounds.json', JSON.stringify(wild, null, 1)); writeFileSync(root + 'railway.json', JSON.stringify(rail, null, 1)); console.log('credits spent', spent); const man = { ...wild, ...rail }; for (const n in man) console.log(n.padEnd(12), man[n].files.map(f => f.s + (f.at ? ' steps ' + f.at.join(' ') : '')).join(' | '));
