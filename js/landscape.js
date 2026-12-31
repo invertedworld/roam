@@ -581,14 +581,41 @@ export function paths(x0, z0, x1, z1) {
   return new Float64Array(out);
 }
 export function probe(x, z) { const o = new Region(x - 1, z - 1, 2, 0.5).at(x, z, {}); return o; }
-// open ground beside a path with a stream near and a view: where a visitor first stands
-export function findStart(tx, tz) {
-  const t = tiles.get(tileKey(tx, tz)); let best = null, bs = -1e9; const p = t.paths;
-  for (let q = 0; q < p.length; q += PSEG * 7) {
-    const x = p[q], z = p[q + 1]; if (Math.abs(x - (tx + 0.5) * TILE) > 1500 || Math.abs(z - (tz + 0.5) * TILE) > 1500) continue;
-    valley(x, z); const rel = V.h - baseLevel(x); if (rel < 25 || rel > 130) continue; const g = [V.gx, V.gz], o = probe(x, z); if (o.wood > 0.25 || o.q < 3) continue;
-    let s = 1.4 - Math.abs(rel - 70) / 60 - Math.abs(Math.hypot(...g) - 0.15) * 3 + (hash(x | 0, z | 0, 360)) * 0.4; let near = 0; for (let a = 0; a < 8; a++) near += probe(x + 70 * Math.cos(a * 0.785), z + 70 * Math.sin(a * 0.785)).wood; s += near > 0.6 && near < 4 ? 0.8 : 0;
-    const l = Math.hypot(...g) + 1e-6, v0 = V.h; valley(x - g[0] / l * 500, z - g[1] / l * 500); s += Math.min(1, (v0 - V.h) / 60); if (s > bs) { bs = s; best = { x, z, yaw: Math.atan2(g[0], g[1]) }; }
+/* How far each plant hinders a walker who stands among it, by its height in metres and how thickly it grows; the low flowers do not */
+const HINDER = new Float32Array(PLANTS.length); for (const [n, h] of Object.entries({ bracken: 1, fern: 0.8, bramble: 1.2, nettle: 1, reed: 2, rush: 0.7, iris: 0.8, willowherb: 1.2, meadowsweet: 0.9, foxglove: 0.8, parsley: 0.5, thistle: 0.6, heather: 0.3, bilberry: 0.2, log: 1 })) HINDER[PL[n]] = h;
+/* The place within 20 m of a point that is clearest of undergrowth, for one who looks along yaw: whatever stands within a few paces
+   counts against it, and what stands ahead counts as far as 20 m. thick is what remains there: nothing in a meadow, some 100 in a bed of bracken. */
+function clearest(x0, z0, yaw, held = new Map()) {
+  const grown = [], F = 42, fx = -Math.sin(yaw), fz = -Math.cos(yaw), o = {}, R = new Region(x0 - 24, z0 - 24, 48, 0.5), lay = (f, T, n, h) => { for (let j = Math.floor((z0 - F) / T); j <= Math.floor((z0 + F) / T); j++) for (let i = Math.floor((x0 - F) / T); i <= Math.floor((x0 + F) / T); i++) { const k = T + ':' + i + ',' + j; let a = held.get(k); if (!a) held.set(k, a = f(i * T, j * T)); for (let q = 0; q < a.length; q += n) { const w = h(a[q + 3], a[q + 4]), x = i * T + a[q], z = j * T + a[q + 2]; if (w > 0 && Math.abs(x - x0) < F && Math.abs(z - z0) < F) grown.push(x, z, w); } } };
+  lay(plants, PLANT_TILE, PLANT_N, (k, sc) => HINDER[k] * sc); lay(trees, TREE_TILE, TREE_N, (k, sc) => k === BOULDER ? 3 * sc : 9 * sc);
+  let best = { x: x0, z: z0, thick: 1e9 }, bv = 1e9;
+  for (let k = 0; k < 120; k++) {
+    const r = 1.8 * Math.sqrt(k), a = k * 2.4, x = x0 + r * Math.cos(a), z = z0 + r * Math.sin(a); R.at(x, z, o); if (o.q < 2) continue;
+    let v = 40 * Math.max(0, o.wood - 0.3) + 10 * (o.rock > 0.1 || o.gravel > 0.1 || o.bare > 0.45 ? 1 : 0) + 30 * Math.max(0, o.slope - 0.4);
+    for (let q = 0; q < grown.length; q += 3) { const dx = grown[q] - x, dz = grown[q + 1] - z, d = Math.hypot(dx, dz); if (d < 20) v += grown[q + 2] * Math.max(1 - smooth(2, 8, d), dx * fx + dz * fz > 0.8 * d ? 0.6 * (1 - smooth(6, 20, d)) : 0); }
+    if (v + r * 0.1 < bv) { bv = v + r * 0.1; best = { x, z, thick: v }; }
   }
-  return best || { x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, yaw: 0 };
+  return best;
+}
+/* Where a walk begins: beside a path, on open ground a little above the valley, with a view down it and woods in sight, and clear of
+   undergrowth. The best places by the lie of the land are looked at in turn, until no other could be better than the best found; if
+   that is still overgrown, or there is no such path, the open ground away from the paths is looked at as well. All of them lie some
+   900 m or more within the tile, so that the choice is the same whichever of the tiles about it have been made. */
+export function findStart(tx, tz) {
+  const cx = (tx + 0.5) * TILE, cz = (tz + 0.5) * TILE, mid = TILE / 2 - 940, held = new Map(), seen = []; let all = [], best = null, bs = -1e9;
+  // s is the most a place can be worth: it loses 0.8 where no wood is in sight, or nothing but wood, and more for what grows there
+  const add = (x, z, lo, hi) => {
+    if (Math.abs(x - cx) > mid || Math.abs(z - cz) > mid) return; valley(x, z); const rel = V.h - baseLevel(x); if (rel < lo || rel > hi) return; const g = [V.gx, V.gz], l = Math.hypot(...g) + 1e-6, v0 = V.h, s = 2.2 - Math.abs(rel - 70) / 60 - Math.abs(l - 0.15) * 3 + hash(x | 0, z | 0, 360) * 0.4;
+    valley(x - g[0] / l * 500, z - g[1] / l * 500); all.push({ x, z, s: s + Math.min(1, (v0 - V.h) / 60), yaw: Math.atan2(g[0], g[1]) });
+  };
+  const search = () => {
+    all.sort((a, b) => b.s - a.s); let n = 0; for (const c of all) {
+      if (c.s <= bs || n >= 20) break; if (seen.some(o => Math.hypot(o.x - c.x, o.z - c.z) < 30)) continue; const o = probe(c.x, c.z); if (o.wood > 0.25 || o.q < 3) continue;
+      let near = 0; for (let a = 0; a < 8; a++) near += probe(c.x + 70 * Math.cos(a * 0.785), c.z + 70 * Math.sin(a * 0.785)).wood; const s = c.s - (near > 0.6 && near < 4 ? 0 : 0.8); if (s <= bs) continue;
+      n++; seen.push(c); const at = clearest(c.x, c.z, c.yaw, held), v = s - 0.3 * Math.max(0, at.thick - 3); if (v > bs) { bs = v; best = { ...at, yaw: c.yaw }; }
+    }
+  };
+  const p = tiles.get(tileKey(tx, tz)).paths; for (let q = 0; q < p.length; q += PSEG * 7) add(p[q], p[q + 1], 10, 190); search();
+  if (!best || best.thick > 6) { all = []; for (let b = -mid; b <= mid; b += 72) for (let a = -mid; a <= mid; a += 72) add(cx + a, cz + b, -1e9, 1e9); search(); }
+  return best || { ...clearest(cx, cz, 0, held), yaw: 0 };
 }
