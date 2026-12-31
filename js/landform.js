@@ -18,7 +18,7 @@ const FALL = 0.0021;                                      // fall of the large r
 
 /* ---------- the large rivers ---------- */
 export const baseLevel = x => -FALL * x;
-export function valleyZ(k, x) {
+function valleyZ(k, x) {
   return k * RS + 1250 * gnoise(x / 5200, k * 7.31, 101) + 420 * gnoise(x / 2300, k * 3.17, 102) + 90 * gnoise(x / 800, k * 5.7, 103);
 }
 export function riverHalfWidth(k, x) { return 8.5 + 3 * gnoise(x / 1900, k * 2.3, 104); }

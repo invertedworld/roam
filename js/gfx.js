@@ -1,6 +1,6 @@
 /* What every surface shares: the uniforms, the light of the sun and sky, shadows, haze, wind and wetness. */
 import * as THREE from 'three';
-import { gnoise, hash, clamp, RAILWAY } from './util.js';
+import { gnoise, hash, clamp } from './util.js';
 
 // four tiling noises in one texture: broad, broad, fine, and speckle
 function noiseTexture() {
@@ -22,7 +22,6 @@ export const U = {
   uWet: { value: 0 }, uPuddle: { value: 0 }, uRain: { value: 0 }, uErode: { value: 0 }, uFlood: { value: 0 }, uSilt: { value: 0 }, uRunoff: { value: 0 }, uDry: { value: 0 }, uLevel: { value: 0 }, uSea: { value: new THREE.Vector3(0, 0, 0) }, uFlash: { value: 0 },
   uCloud: { value: new THREE.Vector4(0.4, 0.8, 1100, 900) }, uCloudOff: { value: V2() }, uCloudSh: { value: null }, uCloudShO: { value: v3(0, 0, 0) }, uCloudShD: { value: V2() }, uCloudY: { value: 0 }, uCirrus: { value: 0.3 },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSg0: { value: null }, uSg1: { value: null }, uSg2: { value: null }, uShM: { value: Array.from({ length: 6 }, () => new THREE.Matrix4()) }, uShK: { value: new THREE.Vector3(1, 1, 1) }, uShT: { value: v3(0.05, 0.2, 1.1) }, uShHill: { value: null }, uHillM: { value: new THREE.Matrix4() }, uShSky: { value: null }, uSkyM: { value: new THREE.Matrix4() },
-  uTrainSh: { value: null }, uTrainM: { value: new THREE.Matrix4() }, uTrainOn: { value: 0 }, uBore: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -1e6, 0, 0)) },   // the railway: the train's own shadow map, and the mouths of the tunnels near by
   uRes: { value: V2(1, 1) }, uShadowPass: { value: 0 },
   uSeason: { value: new THREE.Vector4(0, 0, 0, 0) }, uSnow: { value: new THREE.Vector4(0, 0, 0, 0) }, uDamp: { value: new THREE.Vector4() },   // spring, autumn, winter; snow lying, ice, frost, snow falling; dew, low mist
 };
@@ -78,14 +77,12 @@ PAIR(at2,uSh2,uSg2,2,uShK.z,uShT.z,.9)
 uniform highp sampler2DShadow uShHill; uniform mat4 uHillM;
 float hillShade(vec3 w){ if(uSun.y>.6) return 1.; vec3 q=(uHillM*vec4(w+vec3(0.,3.,0.)+uSun*80.,1.)).xyz; float e=max(abs(q.x-.5),abs(q.y-.5)); if(e>.495||q.z<0.||q.z>1.) return 1.; const float r=1.1/1024.; float s=(texture(uShHill,vec3(q.xy+vec2(r,r*.4),q.z))+texture(uShHill,vec3(q.xy+vec2(-r*.4,r),q.z))+texture(uShHill,vec3(q.xy+vec2(-r,-r*.4),q.z))+texture(uShHill,vec3(q.xy+vec2(r*.4,-r),q.z)))*.25; return mix(s,1.,smoothstep(.44,.495,e)); }
 float hillLit(vec3 w){ if(uSun.y>.6) return 1.; vec3 q=(uHillM*vec4(w+vec3(0.,3.,0.)+uSun*80.,1.)).xyz; float e=max(abs(q.x-.5),abs(q.y-.5)); return e>.495||q.z<0.||q.z>1.?1.:mix(texture(uShHill,q),1.,smoothstep(.44,.495,e)); }   // the same, read once, for the air
-` + (RAILWAY ? /* glsl */`uniform highp sampler2DShadow uTrainSh; uniform mat4 uTrainM; uniform float uTrainOn;
-float trainShade(vec3 w,vec3 b){ if(uTrainOn<.5) return 1.; vec3 q=(uTrainM*vec4(w+b*.03,1.)).xyz; if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.; return tap(uTrainSh,q,1.1/float(textureSize(uTrainSh,0).x)); }
-` : '#define trainShade(w,b) 1.\n') + /* glsl */`float shadowAt(vec3 w,vec3 n){
+float shadowAt(vec3 w,vec3 n){
   float d=distance(w,uCam), s=1.; vec3 b=n+uSun;
   if(d<25.){ s=at0(w,b); if(d>19.) s=mix(s,at1(w,b),(d-19.)/6.); }
   else if(d<120.){ s=at1(w,b); if(d>95.) s=mix(s,at2(w,b),(d-95.)/25.); }
   else if(d<700.) s=mix(at2(w,b),1.,smoothstep(580.,700.,d));
-  return s>0.?s*hillShade(w)*trainShade(w,b):0.;
+  return s>0.?s*hillShade(w):0.;
 }
 // how much of the sky is seen from a point: a map made looking straight down, softened over two or three metres
 uniform highp sampler2DShadow uShSky; uniform mat4 uSkyM;
@@ -106,10 +103,6 @@ vec3 air(vec3 c,vec3 w){
 float snowOn(vec3 w,float up){ float n=texture2D(uNoise,w.xz/23.).r*.6+texture2D(uNoise,w.xz/3.1+.3).g*.4; return smoothstep(.5,.85,up+uSnow.x*.55-.55+(n-.5)*.35)*smoothstep(0.,.25,uSnow.x); }
 const vec3 SNOW=vec3(.86,.88,.92);
 `;
-/* where the ground is left out: the mouths of tunnels, each as the middle of its sill and the bearing into the hill */
-export const BORES = RAILWAY ? /* glsl */`uniform vec4 uBore[6];
-void bored(vec3 w){ for(int i=0;i<6;i++){ vec3 d=w-uBore[i].xyz; if(d.y<.12||d.y>7.4||dot(d.xz,d.xz)>700.) continue; float s=sin(uBore[i].w), c=cos(uBore[i].w), f=-d.x*s-d.z*c, l=abs(d.x*c-d.z*s)/4.3; if(f>-.5&&f<22.&&l<1.&&d.y<3.1+4.2*sqrt(1.-l*l)) discard; } }
-` : '#define bored(w)\n';
 export const DITHER = /* glsl */`
 float dith(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 `;

@@ -4,7 +4,6 @@
 import { streamSurface } from './surface.js';
 import { clamp, lerp, smooth, hash, hashi, gnoise, fbm, rng } from './util.js';
 import { TILE, CELL, MARGIN, GN, SEG, PSEG, STREAM_A, ISLE, baseLevel, mountain, spline } from './landform.js';
-import * as Rail from './rail/route.js';
 
 const tiles = new Map();
 export const tileKey = (i, j) => i + ',' + j;
@@ -72,8 +71,8 @@ function onLine(x, z, rise) { const a = V.gx + 0.055, b = V.gz - 0.034, g = Math
 
 /* ---------- a region: the streams and paths near a piece of ground, sorted into bins ---------- */
 export class Region {
-  constructor(x0, z0, size, cell, bare) {
-    this.works = bare ? null : Rail.Works.near(x0, z0, size, cell);   /* the railway's earthworks, where there is a railway; bare: the land without them */ this.x0 = x0; this.z0 = z0; this.cell = cell; const bin = this.bin = Math.max(8, size / 40), B = this.B = Math.ceil(size / bin) + 2; this.bins = new Array(B * B);
+  constructor(x0, z0, size, cell) {
+    this.x0 = x0; this.z0 = z0; this.cell = cell; const bin = this.bin = Math.max(8, size / 40), B = this.B = Math.ceil(size / bin) + 2; this.bins = new Array(B * B);
     const S = this.S = [], P = this.P = [], pad = 24, inc = (a, b, r) => Math.max(a, b) > 0 && r;
     for (let j = Math.floor((z0 - 900) / TILE); j <= Math.floor((z0 + size + 900) / TILE); j++) for (let i = Math.floor((x0 - 900) / TILE); i <= Math.floor((x0 + size + 900) / TILE); i++) {
       const t = tiles.get(tileKey(i, j)); if (!t) continue; const s = t.segs, p = t.paths;
@@ -134,7 +133,7 @@ export class Region {
     valley(x, z); const c = this.cell, H = V.h, slope = Math.hypot(V.gx, V.gz), rel = H - baseLevel(x), lk = lakeAt(x, z), lv = LK.level, crag = V.crag, calm = lk > 0 ? 1 - 0.85 * smooth(0, 0.5, lk) * (1 - smooth(1, 7, Math.abs(H - lv))) : 1; let wet = V.wet; if (lk > 0.3) wet = Math.max(wet, 0.8 * smooth(0.3, 0.6, lk) * (1 - smooth(0.5, 4, H - lv)));
     const n5 = fbm(x / 480, z / 480, 200, 3), n1 = gnoise(x / 95, z / 95, 204), reg = gnoise(x / 3100, z / 3100, 205);
     const alp = mountain(x, z) * smooth(150, 300, rel + 40 * n1);
-    let moor = (1 - 0.6 * smooth(430, 640, rel + 50 * n1)) * smooth(112, 156, rel + 46 * n5 + 14 * n1) * (1 - 0.75 * smooth(0.34, 0.6, slope));
+    const moor = (1 - 0.6 * smooth(430, 640, rel + 50 * n1)) * smooth(112, 156, rel + 46 * n5 + 14 * n1) * (1 - 0.75 * smooth(0.34, 0.6, slope));
     const rough = smooth(26, 84, rel + 60 * gnoise(x / 260, z / 260, 206) + slope * 60) * (1 - moor);
     const flood = 1 - smooth(1.5, 7, rel);
     let w = 1.25 * n5 + 0.42 * n1 + 0.26 * reg + 0.42 * smooth(0.14, 0.42, slope) + 0.12 * wet - 0.45 * flood - 0.95 * smooth(128, 190, rel + 24 * n1) - 0.07;
@@ -255,26 +254,9 @@ export class Region {
       const up = h - lv, d = up > 0 ? up / Math.max(slope, 0.06) : Math.max(up * 3, -30); gravel = Math.max(gravel, (1 - smooth(0.25, 0.9, Math.abs(up) - 0.35 * gnoise(x / 9, z / 9, 242))) * smooth(-0.35, 0.15, gnoise(x / 70, z / 70, 243)), up < 0 ? 0.6 : 0);
       if (up < 0) { bare = 0; rock *= 0.4; } if (d < q) { q = d; sw = 14; level = lv; area = 1e9; } if (up < 0.35) path = 0;
     }
-    let line = 99; if (this.works) {                      // the railway: cuttings, banks and the level bed between them
-      const W = this.works, y = W.shape(x, z, h, q, level), on = Math.abs(W.moved) > 0.02 ? 1 : 0, bed = 1 - smooth(Rail.HALF - 0.5, Rail.HALF + 0.8 + c, W.d); line = W.kind === Rail.TUNNEL ? (W.best < 14 ? W.best : 99) : W.d;   /* before the mouth of a tunnel the open line counts */
-      if (on || line < 19) {
-        const n = gnoise(x / 9, z / 9, 504) + 0.5 * gnoise(x / 2.7, z / 2.7, 505), cut = on * smooth(-0.3, -1.6, W.moved) * (1 - bed), fill = on * smooth(0.3, 1.6, W.moved) * (1 - bed), clear = Math.max(on, 1 - smooth(13, 19, line));
-        const face = cut * smooth(0.42, 0.62, W.rocky + 0.25 * n); if (face > 0.01 && c < 4) W.rough = face; wood *= 1 - clear; path *= 1 - clear; moor *= 1 - 0.7 * on; wet = lerp(wet, 0.35, on);
-        rock = lerp(rock * (1 - on), 1, face * smooth(-0.45, 0.1, n)); wall = Math.max(wall * (1 - on), face); gravel = lerp(gravel * (1 - on), 0.5 * smooth(0.2, 0.6, n) * (1 - face), Math.max(cut, fill)); bare = lerp(bare * (1 - on), 0.35 * smooth(0.25, 0.7, n) * (1 - face), Math.max(cut, fill)); foot *= 1 - on;
-        if (W.kind === Rail.OPEN && bed > 0) { gravel = Math.max(gravel, 0.85 * bed); bare = Math.max(bare * (1 - bed), 0.35 * bed); rock *= 1 - bed; wall *= 1 - bed; }
-        h = y + (face > 0.01 ? face * smooth(0.3, 2.5, W.best - Rail.HALF) * (0.55 * block(2 * gnoise(x / 5.3, z / 5.3, 506), bk) / 2 * f(5.3) + 0.3 * gnoise(x / 1.9, z / 1.9, 507) * f(1.9)) : 0);
-      }
-    }
-    o.rail = line; o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
+    o.h = h; o.wood = wood * (1 - rock) * (1 - 0.8 * bare) * (q < 0.5 ? smooth(-0.5, 0.5, q) : 1); o.moor = moor; o.rock = rock; o.wet = wet; o.path = path; o.pd = PD; PD = 1e9; o.gravel = gravel; o.bare = clamp(bare, 0, 1); o.rough = rough;
     o.fall = q < 0.6 ? falls : 0; o.q = q; o.sw = sw; o.level = level; o.area = area; o.slope = slope; o.rel = rel; o.flood = flood; o.reg = reg; o.crag = wall; o.foot = foot; o.gorge = q < 3 ? gorge : 0; o.glen = glen; o.isle = isle; o.pool = pool_; o.fx = flowX; o.fz = flowZ; o.by = by; return o;
   }
-}
-
-/* the survey of one section of the railway, made on the land as it lies */
-export function survey(k, i) {
-  const b = Rail.box(k, i), R = new Region(b[0], b[1], Math.max(b[2] - b[0], b[3] - b[1]), 2, true);
-  const s = Rail.survey(k, i, { height: (x, z) => { valley(x, z); return V; }, lake: lakeAt, at: (x, z, o) => R.at(x, z, o), segs(x0, z0, x1, z1, f) { for (let a = Math.floor((z0 - 200) / TILE); a <= Math.floor((z1 + 200) / TILE); a++) for (let e = Math.floor((x0 - 200) / TILE); e <= Math.floor((x1 + 200) / TILE); e++) { const g = tiles.get(tileKey(e, a))?.segs; if (g) for (let q = 0; q < g.length; q += SEG) if (g[q] > x0 && g[q] < x1 && g[q + 1] > z0 && g[q + 1] < z1) f(g, q); } } });
-  return s;
 }
 
 /* ---------- a piece of ground for drawing ----------
@@ -412,7 +394,7 @@ export function trees(x0, z0) {
   const out = [], R = new Region(x0, z0, TREE_TILE, 1), way = wayside(x0, z0, TREE_TILE), st = 4.9, n0 = Math.ceil(x0 / st), m0 = Math.ceil(z0 / st);
   for (let j = m0; j * st < z0 + TREE_TILE; j++) for (let i = n0; i * st < x0 + TREE_TILE; i++) {
     const x = (i + (hash(i, j, 300) - 0.5) * 0.92) * st, z = (j + (hash(i, j, 301) - 0.5) * 0.92) * st, r = hash(i, j, 302), k = hash(i, j, 303); if (x < x0 || z < z0 || x >= x0 + TREE_TILE || z >= z0 + TREE_TILE) continue;
-    const o = R.at(x, z, O); if (o.rail < 14) continue;    /* the lineside is kept clear of trees and stones */
+    const o = R.at(x, z, O);
     const sheer = () => { const e = {}; let v = 0; for (const [a, b] of [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) v = Math.max(v, Math.abs(R.at(x + a, z + b, e).h - o.h)); return v > 0.95; };   // no stone lies where it would roll away
     /* in a gorge great stones lie in the rapids and along the edge of the water, and beneath a cliff what has fallen from it */
     if (o.gorge > 0.25 && o.q < 1.2 && o.fall < 0.3 && o.path < 0.05) { if (r < 0.3 * o.gorge * (1 - 0.9 * o.pool) && (o.q > 0 || o.h < o.level - 0.1) && !sheer()) { const b = 0.4 + 1.25 * k * k + 0.25 * o.gorge; out.push(x - x0, o.h - dug(R, x, z, o.h, b), z - z0, BOULDER, b, hash(i, j, 310) * 6.2832, hash(i, j, 311), hash(i, j, 312)); } continue; }
@@ -489,7 +471,7 @@ export function plants(x0, z0) {
   const out = [], R = new Region(x0, z0, PLANT_TILE, 0.5), st = 0.8, a0 = Math.ceil(x0 / st), b0 = Math.ceil(z0 / st);
   for (let j = b0; j * st < z0 + PLANT_TILE; j++) for (let i = a0; i * st < x0 + PLANT_TILE; i++) {
     const x = (i + (hash(i, j, 320) - 0.5) * 0.95) * st, z = (j + (hash(i, j, 321) - 0.5) * 0.95) * st; if (x < x0 || z < z0 || x >= x0 + PLANT_TILE || z >= z0 + PLANT_TILE) continue;
-    const r = hash(i, j, 322), k = hash(i, j, 323), o = R.at(x, z, O), w = o.wood, open = (1 - w) * (1 - o.moor), p = (l, s) => gnoise(x / l, z / l, s); let list = null, s = -1, sc = 0.75 + 0.5 * hash(i, j, 324); if (o.rail < 5.6) continue;
+    const r = hash(i, j, 322), k = hash(i, j, 323), o = R.at(x, z, O), w = o.wood, open = (1 - w) * (1 - o.moor), p = (l, s) => gnoise(x / l, z / l, s); let list = null, s = -1, sc = 0.75 + 0.5 * hash(i, j, 324);
     /* water lilies on still water in the lower country, in rafts over the shallows; they float, and keep the depth beneath them in place of a lean */
     if (o.q < 0.05 && o.area === 1e9 && o.rel < 130 && o.fall < 0.1) { const dep = o.level - o.h; if (dep > 0.3 && dep < 2.4 && r < 0.62 * smooth(0.02, 0.24, p(21, 273) + 0.35 * p(6, 274)) * smooth(0.3, 0.6, dep) * (1 - smooth(1.7, 2.4, dep))) { out.push(x - x0, o.level + 0.03, z - z0, PL.lily, 0.8 + 0.5 * hash(i, j, 324), hash(i, j, 326) * 6.2832, hash(i, j, 327), clamp(Math.round(dep / 2.5 * 254), 0, 254) * 256 + 127); continue; } }
     /* plants of the bed, which stand or stream wholly under water: in running water crowfoot, ribbon weed and starwort, their

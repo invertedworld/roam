@@ -1,7 +1,6 @@
 /* Sharing a scene: a link that carries the seed, the place, the view, the hour and the weather, shown as a QR code as
    well. The link holds one JSON object, compressed with deflate and written in base64url. From Coast (~/code/village). */
 
-import { RAILWAY } from './util.js';
 /* ================= QR code =================
    A QR code encoder (ISO/IEC 18004), written for the links of shared scenes after Project Nayuki's account of the
    method: byte mode, error correction level M (or L, should M need more than version 40 holds), versions 1 to 40, and
@@ -92,7 +91,7 @@ export function createShare({ sceneOf, allowed, opened }) {
   const el = document.getElementById('share'), $ = k => el.querySelector(`[data-s=${k}]`); let link = '', n = 0;
   const done = (b, ok) => { const t = b.dataset.t ||= b.textContent; b.textContent = ok ? 'Copied' : 'Not copied'; clearTimeout(b._t); b._t = setTimeout(() => b.textContent = t, 1500); };
   const round = (k, v) => typeof v === 'number' ? +v.toFixed(k === 'yaw' || k === 'pitch' || k === 'hour' ? 4 : 3) : v;
-  async function open() { if (!allowed()) return; const m = ++n; document.exitPointerLock?.(); const l = location.origin + location.pathname + (RAILWAY ? '?railway&s=' : '?s=') + await encodeScene(JSON.parse(JSON.stringify(sceneOf(), round))); if (m !== n) return; link = l; $('url').textContent = l; qrDraw($('qr'), qrEncode(l), 4); el.hidden = false; opened?.(); }
+  async function open() { if (!allowed()) return; const m = ++n; document.exitPointerLock?.(); const l = location.origin + location.pathname + '?s=' + await encodeScene(JSON.parse(JSON.stringify(sceneOf(), round))); if (m !== n) return; link = l; $('url').textContent = l; qrDraw($('qr'), qrEncode(l), 4); el.hidden = false; opened?.(); }
   const close = () => { n++; el.hidden = true; document.getElementById('scene').focus(); };
   $('close').onclick = close; $('copy').onclick = e => { const b = e.currentTarget; if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => done(b, true), () => done(b, false)); else { getSelection().selectAllChildren($('url')); done(b, document.execCommand('copy')); getSelection().removeAllRanges(); } };
   $('copyqr').onclick = e => { const b = e.currentTarget, c = document.createElement('canvas'); qrDraw(c, qrEncode(link), 10); try { navigator.clipboard.write([new ClipboardItem({ 'image/png': new Promise(r => c.toBlob(r, 'image/png')) })]).then(() => done(b, true), () => done(b, false)); } catch { done(b, false); } };
